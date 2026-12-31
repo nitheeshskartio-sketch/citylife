@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231m'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20261231n'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1711,6 +1711,148 @@ function makeScooter(col) {
   addP(k, hel, part(new THREE.SphereGeometry(.16, 14, 10), 0, 1.79, -.28, hel)); k.glass.push(box(.24, .1, .03, 0, 1.76, -.13, 0));
   const g = assemble(k); g.add(blob(.8, 2.0)); return g;
 }
+// ---------- the vehicles you drive: detailed bodies with see-through glass and a cabin to sit in ----------
+const clearMat = new THREE.MeshPhysicalMaterial({ color: 0xa8bfcc, transparent: true, opacity: .2, roughness: .04, metalness: .1, depthWrite: false });
+const slab = (z0, y0, z1, y1, t, w, c) => part(prof([[z0, y0], [z1, y1], [z1 - t, y1], [z0 - t, y0]], w, Math.min(.01, w / 4)), 0, 0, 0, c); // a thin slanted panel between two edge points (side view)
+const plateNo = () => 'KL 01 ' + 'ABCDEFGHJKLMNPRSTU'[Math.floor(Math.random() * 18)] + 'ABCDEFGHJKLMNPRSTU'[Math.floor(Math.random() * 18)] + ' ' + (1000 + Math.floor(Math.random() * 9000));
+function plate(par, txt, x, y, z, back, yellow, w = .52) { // Kerala number plate: white for private cars, yellow for autos, lorries and buses
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * .22), new THREE.MeshStandardMaterial({ map: textTex([[txt, 74, 70]], 512, 112, yellow ? '#f2c200' : '#f4f4f0', '#111111'), roughness: .5 }));
+  m.position.set(x, y, z); if (back) m.rotation.y = Math.PI; par.add(m); return m; }
+function finishP(k, clear, extra) { // assemble a player vehicle: its own glass layer, and the moving parts added to the body
+  const g = assemble(k); g.add(blob(extra.bw, extra.bl));
+  if (clear.length) { const m = new THREE.Mesh(mergeGeometries(clear.map(q => { if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), clearMat); m.renderOrder = 2; g.userData.body.add(m); }
+  return g; }
+function piece(list, pos, rot) { // a small separate model (a steering wheel, handlebars, a rider) that can move by itself
+  const k = kit(); list(k); const g = assemble(k); const n = new THREE.Group(); n.position.set(...pos); if (rot) n.rotation.set(...rot); const inner = g.userData.body; g.remove(inner); n.add(inner); return n; }
+function rider(k, x, y, z, shirt, helmet, sit = true) { // a seated person: legs forward, hands reaching for the controls
+  const sk = pick([0x6b4a32, 0x8d5a3b, 0x4e3524]), tr = pick([0x2c2c3a, 0x3b3b3b, 0x5a4a3a, 0x1f2f4f]);
+  k.trim.push(rbox(.38, .55, .24, x, y + .32, z, shirt, .08), box(.13, .38, .13, x + .12, y + .02, z + .2, tr, 1.35), box(.13, .38, .13, x - .12, y + .02, z + .2, tr, 1.35), box(.12, .4, .12, x + .12, y - .2, z + .38, tr), box(.12, .4, .12, x - .12, y - .2, z + .38, tr));
+  k.trim.push(box(.09, .42, .09, x + .23, y + .38, z + .18, shirt, -1.05), box(.09, .42, .09, x - .23, y + .38, z + .18, shirt, -1.05), box(.11, .11, .09, x, y + .67, z, sk));
+  if (helmet !== undefined) { addP(k, helmet, part(new THREE.SphereGeometry(.15, 16, 12), x, y + .82, z, helmet)); k.glass.push(box(.24, .1, .03, x, y + .8, z + .14, 0)); }
+  else { k.trim.push(part(new THREE.SphereGeometry(.11, 14, 10), x, y + .8, z, sk), part(new THREE.SphereGeometry(.115, 14, 10, 0, 6.3, 0, 1.4), x, y + .83, z - .01, 0x141210)); } }
+
+// a car or SUV: painted shell (sill, bonnet, boot, doors, pillars, roof), clear glass, dashboard with dials, steering wheel, seats and trims inside
+function playerCar(o) {
+  const { W, f, r, sill, fl, b0, b1, rf, wb, wt, rt, rb, rby, hf, wr, wz, bz, cz, col } = o, k = kit(), clear = [], IN = 0x2b2927, SEAT = o.seat, dx = -W * .21, hw = W / 2;
+  const rr = r + .42, F = f + .045, R = r - .045; // the rounded body edge sits ~5 cm out from the profile // the back of the rear seats: the boot starts here
+  addP(k, col, part(prof([[r + .03, sill], [f - .06, sill], [f, sill + .2], [f - .01, fl + .03], [r, fl + .03]], W, .05), 0, 0, 0, col));
+  addP(k, col, part(prof([[wb - .02, fl], [f - .02, fl], [f, hf - .2], [f - .07, hf], [wb + .1, b0 + .01], [wb - .02, b0]], W, .05), 0, 0, 0, col)); // bonnet
+  addP(k, col, part(prof([[r + .01, fl], [rr, fl], [rr, b1], [rb, rby], [r + .02, rby - .12]], W, .05), 0, 0, 0, col)); // boot / tailgate
+  for (const s of [1, -1]) {
+    addP(k, col, part(prof([[rr, fl], [wb, fl], [wb, b0], [rr, b1]], .06, .02), s * (hw - .03), 0, 0, col)); // doors
+    addP(k, col, part(prof([[wb, b0], [wt, rf], [wt - .1, rf], [wb - .12, b0]], .06, .02), s * (hw - .05), 0, 0, col)); // A pillar
+    addP(k, col, box(.06, rf - b0, .1, s * (hw - .05), (rf + b0) / 2, bz, col)); // B pillar
+    addP(k, col, part(prof([[cz, b0 + (b1 - b0) * (wb - cz) / (wb - rr)], [rt + .18, rf], [rt, rf], [rb, rby], [rr, b1]], .06, .02), s * (hw - .05), 0, 0, col)); // C pillar
+    clear.push(part(prof([[wb - .08, b0 + .02], [wt - .06, rf - .03], [rt + .1, rf - .03], [cz, b0 + (b1 - b0) * (wb - cz) / (wb - rr) + .02]], .02, .005), s * (hw - .04), 0, 0, 0xffffff)); // side windows
+    k.trim.push(box(.012, b0 - fl - .04, .012, s * (hw + .002), (b0 + fl) / 2, wb - .06, 0x161616), box(.012, b0 - fl - .04, .012, s * (hw + .002), (b0 + fl) / 2, bz - .05, 0x161616), box(.012, b1 - fl - .04, .012, s * (hw + .002), (b1 + fl) / 2, rr + .05, 0x161616)); // door shut lines
+    k.trim.push(box(.012, .012, wb - rr, s * (hw + .002), fl + .05, (wb + rr) / 2, 0x161616)); // sill line
+    k.chrome.push(box(.025, .035, .13, s * (hw + .012), b0 - .11, bz - .2, 0), box(.025, .035, .13, s * (hw + .012), b0 - .11, rr + .32, 0)); // door handles
+    addP(k, col, rbox(.1, .11, .18, s * (hw + .1), b0 + .1, wb - .16, col, .03)); k.trim.push(box(.12, .04, .05, s * (hw + .04), b0 + .06, wb - .12, 0x161616)); k.chrome.push(box(.08, .08, .01, s * (hw + .11), b0 + .1, wb - .255, 0)); // wing mirrors
+    k.amber.push(box(.05, .03, .1, s * (hw + .14), b0 + .1, wb - .12, 0)); // indicator repeaters on the mirrors
+    k.head.push(rbox(.4, .13, .1, s * (hw - .32), hf - .1, F - .06, 0, .03)); k.amber.push(box(.12, .06, .06, s * (hw - .08), hf - .1, F - .08, 0)); // headlamps
+    k.trim.push(cyl(.05, .05, .03, s * (hw - .28), sill + .14, F + .005, 0xdedede, Math.PI / 2, 0, 0, 12)); // fog lamps
+    k.tail.push(rbox(.34, .16, .07, s * (hw - .22), rby - .1, R + .03, 0, .03)); k.trim.push(box(.1, .06, .02, s * (hw - .22), rby - .21, R + .02, 0xf2f2f2)); // tail and reversing lamps
+    for (const z of [wz, -wz]) { addWheel(k, s * (hw - .1), wr, z, wr, .22); k.trim.push(part(new THREE.TorusGeometry(wr + .05, .035, 6, 18, Math.PI), s * (hw - .005), wr, z, 0x141414, 0, Math.PI / 2, 0)); } // wheels and arch lining
+  }
+  addP(k, col, rbox(W - .06, .06, wt - rt + .08, 0, rf + .02, (wt + rt) / 2, col, .03)); // roof
+  if (o.rails) for (const s of [1, -1]) k.chrome.push(box(.04, .05, wt - rt - .2, s * (hw - .12), rf + .09, (wt + rt) / 2, 0));
+  clear.push(slab(wb, b0, wt, rf, .025, W - .14, 0xffffff), slab(rb, rby, rt, rf, -.025, W - .14, 0xffffff)); // windscreen and rear window
+  k.trim.push(rbox(W + .04, .22, .22, 0, sill + .1, F - .06, 0x1d1d1d, .05), rbox(W + .04, .22, .22, 0, sill + .1, R + .06, 0x1d1d1d, .05)); // bumpers
+  k.trim.push(rbox(W * .5, .15, .05, 0, hf - .15, F + .005, 0x0d0d0d, .03), box(W * .62, .12, .04, 0, sill + .16, F + .03, 0x0d0d0d)); k.chrome.push(box(W * .5, .02, .02, 0, hf - .07, f, 0)); // grille, air dam, chrome strip
+  k.trim.push(box(.5, .012, .02, -.18, b0 + .03, wb + .05, 0x0a0a0a, 0, .15), box(.45, .012, .02, .25, b0 + .03, wb + .05, 0x0a0a0a, 0, .1)); // wipers
+  if (o.spoiler) addP(k, col, rbox(W - .3, .04, .18, 0, rf + .02, rt - .05, col, .02));
+  // inside
+  k.trim.push(box(W - .12, .03, wb - rr, 0, fl + .015, (wb + rr) / 2, 0x1f1f1f)); // floor and carpet
+  k.trim.push(box(W - .14, .02, wt - rt, 0, rf - .015, (wt + rt) / 2, 0xcbc4b5)); // headliner
+  for (const s of [1, -1]) k.trim.push(box(.025, b0 - fl - .08, wb - rr - .06, s * (hw - .075), (b0 + fl) / 2 + .03, (wb + rr) / 2, IN), box(.08, .04, .5, s * (hw - .11), fl + (b0 - fl) * .55, bz + .25, 0x3c3935), box(.08, .04, .45, s * (hw - .11), fl + (b0 - fl) * .55, rr + .3, 0x3c3935)); // door cards and armrests
+  addP(k, 0x2a2826, part(prof([[wb - .04, b0 - .02], [wb - .42, b0 + .03], [wb - .5, b0 - .24], [wb - .3, fl + .2], [wb - .04, fl + .12]], W - .16, .03), 0, 0, 0, 0x2a2826)); // dashboard
+  k.trim.push(box(W - .3, .012, .04, 0, b0 - .1, wb - .47, 0x8a7a60)); // trim strip across the dash
+  k.trim.push(rbox(.38, .11, .14, dx, b0 + .06, wb - .48, 0x121212, .03)); for (const s of [1, -1]) { k.trim.push(cyl(.058, .058, .01, dx + s * .085, b0 + .045, wb - .556, 0xdfe3e6, Math.PI / 2 + .25, 0, 0, 20)); k.tail.push(box(.006, .045, .004, dx + s * .085, b0 + .055, wb - .562, 0, .25, 0, s * .6)); } // instrument cluster: two dials, red needles
+  k.trim.push(box(.24, .15, .02, .02, b0 - .05, wb - .505, 0x0b1117)); // centre screen
+  for (const x of [-W * .38, -.12, .14, W * .38]) k.trim.push(box(.12, .05, .02, x, b0 - .16, wb - .5, 0x0c0c0c)); // AC vents
+  k.trim.push(box(.22, .26, .62, 0, fl + .13, wb - .88, 0x222222), cyl(.012, .012, .2, 0, fl + .33, wb - .78, 0x777777, -.2), part(new THREE.SphereGeometry(.035, 10, 8), 0, fl + .43, wb - .8, 0x161616), box(.04, .05, .25, .07, fl + .29, wb - 1.15, 0x161616, .2)); // console, gear lever, handbrake
+  k.trim.push(box(.36, .03, .02, -dx, b0 - .26, wb - .44, 0x3a3631), box(.42, .14, .02, -dx, b0 - .18, wb - .51, 0x302c28)); // glovebox
+  k.trim.push(box(.07, .1, .02, dx - .07, fl + .14, wb - .38, 0x333333, -.6), box(.07, .1, .02, dx + .07, fl + .14, wb - .38, 0x333333, -.6), box(.09, .1, .02, dx + .02, fl + .14, wb - .38, 0x333333, -.6)); // pedals
+  k.trim.push(box(.2, .06, .02, 0, rf - .08, wt - .14, 0x111111), box(.34, .012, .15, dx, rf - .03, wt - .12, 0xcbc4b5), box(.34, .012, .15, -dx, rf - .03, wt - .12, 0xcbc4b5)); k.chrome.push(box(.18, .045, .005, 0, rf - .08, wt - .151, 0)); // mirror and sun visors
+  for (const x of [dx, -dx]) { const sz = bz - .05; // front seats: cushion, backrest leaning back, headrest, rails
+    k.trim.push(rbox(.48, .12, .5, x, fl + .18, sz + .05, SEAT, .04), box(.48, .62, .12, x, fl + .54, sz - .27, SEAT, -.18), rbox(.26, .17, .09, x, fl + .94, sz - .35, SEAT, .03), box(.03, .03, .5, x - .2, fl + .07, sz, 0x555555), box(.03, .03, .5, x + .2, fl + .07, sz, 0x555555)); }
+  k.trim.push(rbox(W - .3, .12, .46, 0, fl + .18, rr + .34, SEAT, .04), box(W - .3, .56, .11, 0, fl + .5, rr + .08, SEAT, -.2), rbox(.24, .14, .08, -W * .26, fl + .84, rr + .02, SEAT, .03), rbox(.24, .14, .08, W * .26, fl + .84, rr + .02, SEAT, .03)); // rear bench
+  const g = finishP(k, clear, { bw: W + .6, bl: f - r + .8 }), B = g.userData.body;
+  B.add(g.userData.sw = piece(q => { q.trim.push(part(new THREE.TorusGeometry(.18, .022, 8, 28), 0, 0, 0, 0x161616), box(.3, .035, .03, 0, -.02, 0, 0x1c1c1c), box(.035, .14, .03, 0, -.09, 0, 0x1c1c1c), cyl(.06, .06, .05, 0, 0, 0, 0x202020, Math.PI / 2, 0, 0, 14)); }, [dx, b0 - .05, wb - .64], [-.42, 0, 0])); // the steering wheel (turns with the steering)
+  k.trim.length = 0; const col2 = piece(q => q.trim.push(cyl(.03, .03, .3, 0, 0, 0, 0x1a1a1a, Math.PI / 2 - .42)), [dx, b0 - .1, wb - .52]); B.add(col2);
+  B.add(g.userData.rider = piece(q => rider(q, dx, fl + .2, bz - .22, pick([0xffffff, 0x2266aa, 0x777777, 0x8a2a2a])), [0, 0, 0]));
+  plate(B, plateNo(), 0, sill + .26, F + .01, false); plate(B, plateNo(), 0, rby - .3, R - .005, true);
+  return g; }
+
+function playerAuto() { // the Kerala autorickshaw: black body, yellow canvas top, open sides, handlebar, fare meter, bench seat behind
+  const k = kit(), clear = [], blk = 0x141414, yel = 0xf2c200;
+  addP(k, blk, part(prof([[-1.15, .32], [.75, .32], [.8, .8], [-1.15, .9]], 1.36, .06), 0, 0, 0, blk)); // the floor pan and rear body
+  addP(k, blk, part(prof([[.7, .3], [1.32, .36], [1.39, .78], [1.3, 1.02], [.9, 1.02], [.82, .7]], .94, .06), 0, 0, 0, blk)); // the nose, up to the dashboard
+  addP(k, yel, part(prof([[1.3, 1.0], [1.37, .9], [1.39, .78], [1.36, .7], [1.2, .7]], .96, .03), 0, 0, 0, yel)); // yellow nose band
+  clear.push(slab(1.3, 1.03, 1.13, 1.7, .02, .86, 0xffffff)); // windscreen
+  for (const s of [1, -1]) { k.trim.push(slab(1.3, 1.02, 1.12, 1.72, .04, .04, 0x111111).translate(s * .44, 0, 0)); k.chrome.push(cyl(.022, .022, .5, s * .68, 1.62, 1.0, 0), cyl(.022, .022, 1.0, s * .7, 1.38, -.15, 0)); } // windscreen frame, roof stays
+  addP(k, yel, rbox(1.48, .1, 2.2, 0, 1.88, -.12, yel, .04)); addP(k, yel, rbox(1.44, .95, .07, 0, 1.38, -1.2, yel, .03)); k.trim.push(box(1.4, .02, 2.1, 0, 1.82, -.12, 0x1a1a1a)); // canvas top and back, lined inside
+  for (const s of [1, -1]) k.trim.push(cyl(.06, .06, 1.2, s * .72, 1.76, -.55, 0x2a2a2a, Math.PI / 2)); // rolled-up side curtains
+  k.trim.push(rbox(1.22, .16, .52, 0, .98, -.65, 0x6d1515, .04), rbox(1.22, .5, .12, 0, 1.25, -.92, 0x6d1515, .04)); k.chrome.push(cyl(.015, .015, 1.15, 0, 1.55, -.95, 0, 0, 0, Math.PI / 2)); // passenger bench and grab rail
+  k.trim.push(rbox(.5, .12, .36, 0, 1.08, .3, 0x2a1d14, .04), box(.5, .3, .06, 0, 1.25, .1, 0x2a1d14), box(.08, .55, .08, 0, .78, .32, 0x222222)); // driver's seat
+  k.trim.push(box(.8, .26, .05, 0, 1.0, .88, 0x1c1c1c, .3)); k.trim.push(box(.1, .02, .02, -.3, 1.09, .86, 0x0a0a0a)); // dashboard panel
+  addP(k, 0xdedcd2, rbox(.24, .14, .1, .3, 1.22, .86, 0xdedcd2, .02)); k.tail.push(box(.16, .05, .012, .3, 1.24, .805, 0)); // fare meter with red digits
+  k.trim.push(cyl(.06, .06, .02, -.12, 1.16, .84, 0xe2e2e2, Math.PI / 2 + .3, 0, 0, 18)); // speedometer
+  k.head.push(cyl(.09, .09, .06, 0, 1.13, 1.37, 0, Math.PI / 2, 0, 0, 14)); k.chrome.push(cyl(.11, .11, .03, 0, 1.13, 1.34, 0, Math.PI / 2, 0, 0, 14));
+  for (const s of [1, -1]) { k.amber.push(box(.06, .06, .04, s * .38, 1.0, 1.33, 0)); k.tail.push(box(.12, .08, .03, s * .52, .72, -1.17, 0)); k.chrome.push(cyl(.01, .01, .3, s * .5, 1.55, 1.15, 0, 0, 0, s * .8), box(.1, .07, .02, s * .62, 1.66, 1.17, 0)); } // indicators, tail lamps, mirrors
+  k.trim.push(box(.06, .5, .06, 0, .7, 1.25, 0x222222, -.3)); k.chrome.push(cyl(.025, .025, .35, 0, .45, 1.2, 0, -.2)); k.trim.push(box(.36, .3, .02, 0, .45, -1.2, 0x111111)); // fork, front suspension, mud flap
+  addWheel(k, 0, .27, 1.05, .27, .14, true); addWheel(k, .62, .27, -.8, .27, .16); addWheel(k, -.62, .27, -.8, .27, .16);
+  k.trim.push(cyl(.27, .27, .12, 0, 1.25, -1.28, 0x111111, Math.PI / 2, 0, 0, 18)); // spare wheel on the back
+  const g = finishP(k, clear, { bw: 1.7, bl: 3.0 }), B = g.userData.body;
+  B.add(g.userData.bar = piece(q => { q.chrome.push(cyl(.02, .02, .7, 0, 0, 0, 0, 0, 0, Math.PI / 2)); q.trim.push(cyl(.03, .03, .13, .32, 0, 0, 0x111111, 0, 0, Math.PI / 2), cyl(.03, .03, .13, -.32, 0, 0, 0x111111, 0, 0, Math.PI / 2), cyl(.025, .025, .25, 0, -.12, .02, 0x222222, .3)); }, [0, 1.3, .7]));
+  B.add(g.userData.rider = piece(q => rider(q, 0, 1.1, .32, pick([0xb89c68, 0xe8e2d0, 0x2266aa])), [0, 0, 0]));
+  plate(B, plateNo(), 0, .5, 1.395, false, true, .36); plate(B, plateNo(), 0, .95, -1.24, true, true, .42);
+  return g; }
+
+function playerScooter() { // a scooter: body panels, apron with headlamp, handlebar with mirrors and speedometer, seat, grab rail, silencer
+  const k = kit(), col = 0xb3121b;
+  addP(k, col, part(prof([[-.75, .32], [.3, .32], [.42, .5], [-.05, .52], [-.55, .66], [-.85, .6]], .36, .05), 0, 0, 0, col)); // rear body
+  addP(k, col, part(prof([[.3, .32], [.52, .34], [.66, .98], [.52, 1.04], [.42, .55]], .4, .05), 0, 0, 0, col)); // apron
+  k.trim.push(box(.34, .03, .45, 0, .34, .08, 0x111111), rbox(.32, .1, .62, 0, .79, -.36, 0x111111, .04)); // footboard and seat
+  k.chrome.push(cyl(.015, .015, .4, 0, .78, -.72, 0, Math.PI / 2), cyl(.04, .03, .45, .18, .32, -.55, 0, Math.PI / 2)); // grab rail, silencer
+  addP(k, col, rbox(.16, .06, .4, 0, .52, .62, col, .03)); // front mudguard
+  k.head.push(rbox(.14, .1, .04, 0, .9, .64, 0, .02)); k.tail.push(box(.12, .05, .04, 0, .74, -.87, 0));
+  for (const s of [1, -1]) { k.amber.push(box(.05, .035, .04, s * .16, .94, .58, 0), box(.05, .035, .04, s * .13, .72, -.85, 0)); }
+  k.chrome.push(cyl(.022, .022, .42, .05, .5, .6, 0, -.3), cyl(.022, .022, .42, -.05, .5, .6, 0, -.3)); // fork
+  addWheel(k, 0, .24, .62, .24, .1, true); addWheel(k, 0, .24, -.55, .24, .12, true);
+  const g = finishP(k, [], { bw: .8, bl: 2.0 }), B = g.userData.body;
+  B.add(g.userData.bar = piece(q => { addP(q, col, rbox(.36, .1, .16, 0, 0, 0, col, .04)); q.trim.push(cyl(.026, .026, .14, .25, 0, -.03, 0x111111, 0, 0, Math.PI / 2), cyl(.026, .026, .14, -.25, 0, -.03, 0x111111, 0, 0, Math.PI / 2), cyl(.055, .055, .01, 0, .05, -.06, 0xe2e2e2, -.6, 0, 0, 18));
+    for (const s of [1, -1]) q.chrome.push(cyl(.008, .008, .28, s * .17, .14, -.02, 0, 0, 0, -s * .3), box(.09, .06, .015, s * .22, .27, -.02, 0)); q.tail.push(box(.004, .04, .003, 0, .055, -.066, 0, -.6)); }, [0, 1.08, .52]));
+  B.add(g.userData.rider = piece(q => rider(q, 0, .82, -.28, pick([0xffffff, 0x2266aa, 0x2f8f5b, 0x777777]), pick([0x111111, 0xd21f1f, 0xf2f2f2])), [0, 0, 0]));
+  plate(B, plateNo(), 0, .6, -.89, true, false, .26);
+  return g; }
+
+function playerLorry() { // a goods lorry: cab you can sit in (dashboard, big flat wheel, gear stick), wooden body behind
+  const k = kit(), clear = [], W = 2.3, hw = W / 2, cab = 0xf0a000, zf = 3.8, zb = 1.95, fl = 1.2, b0 = 1.9, rf = 2.6;
+  addP(k, cab, rbox(W, b0 - .9, zf - zb, 0, (b0 + .9) / 2, (zf + zb) / 2, cab, .08)); // lower cab (dashboard height)
+  addP(k, cab, rbox(W, .08, zf - zb + .02, 0, rf, (zf + zb) / 2, cab, .03)); addP(k, cab, box(W, rf - b0, .07, 0, (rf + b0) / 2, zb + .035, cab)); // roof and back wall
+  for (const s of [1, -1]) { addP(k, cab, box(.07, rf - b0, .12, s * (hw - .035), (rf + b0) / 2, zf - .06, cab)); addP(k, cab, box(.07, rf - b0, .1, s * (hw - .035), (rf + b0) / 2, zb + .7, cab));
+    clear.push(box(.02, rf - b0 - .06, zf - zb - .9, s * (hw - .03), (rf + b0) / 2, (zf + zb + .7) / 2 + .18, 0xffffff)); } // pillars and door windows
+  clear.push(box(W - .16, rf - b0 - .06, .02, 0, (rf + b0) / 2, zf - .03, 0xffffff)); // windscreen
+  k.trim.push(box(W + .02, .16, .05, 0, 2.66, zf + .02, 0xd6141e), box(W + .14, .12, .55, 0, 2.72, zf - .25, 0x1d1d1d)); // painted band, sun visor
+  k.trim.push(box(W + .08, .32, .2, 0, .66, zf + .04, 0x1a1a1a), box(1.1, .42, .04, 0, 1.2, zf + .03, 0x2a2a2a), box(W - .1, .16, .04, 0, .95, zf + .03, 0xe8e8e8)); // bumper, grille
+  for (const s of [1, -1]) { k.head.push(rbox(.3, .2, .06, s * (hw - .3), 1.02, zf + .04, 0, .04)); k.amber.push(box(.12, .1, .05, s * (hw - .06), 1.02, zf + .03, 0)); k.chrome.push(box(.05, .4, .22, s * (hw + .25), 2.15, zf - .2, 0), box(.3, .03, .03, s * (hw + .1), 2.3, zf - .2, 0), box(.3, .03, .03, s * (hw + .1), 2.0, zf - .2, 0)); // mirrors on arms
+    k.trim.push(box(.3, .06, .4, s * (hw + .1), .7, zf - .6, 0x333333)); k.chrome.push(box(.02, .05, .2, s * (hw + .01), 1.5, zb + .9, 0)); } // step, door handle
+  k.trim.push(box(W - .14, .03, zf - zb - .1, 0, fl, (zf + zb) / 2, 0x2a2a2a), box(W - .14, .02, zf - zb - .1, 0, rf - .05, (zf + zb) / 2, 0xbdb6a6)); // cab floor, headliner
+  k.trim.push(box(W - .16, .3, .45, 0, b0 - .1, zf - .3, 0x2b2b2b), box(.5, .1, .1, -.55, b0 + .06, zf - .5, 0x121212), cyl(.035, .035, .45, -.55, b0 + .03, 3.42, 0x1a1a1a, -1.0 + Math.PI / 2)); // dashboard, cluster
+  for (const s of [1, -1]) k.trim.push(cyl(.06, .06, .01, -.55 + s * .12, b0 + .06, zf - .556, 0xe2e2e2, Math.PI / 2 + .4, 0, 0, 18));
+  k.trim.push(rbox(.55, .14, .5, -.55, fl + .35, 2.85, 0x3a2e24, .04), box(.55, .6, .1, -.55, fl + .7, 2.55, 0x3a2e24, -.12), rbox(.9, .14, .5, .45, fl + .35, 2.85, 0x3a2e24, .04), box(.9, .6, .1, .45, fl + .7, 2.55, 0x3a2e24, -.12), box(.3, .3, .3, -.55, fl + .15, 2.85, 0x222222)); // seats
+  k.trim.push(cyl(.015, .015, .6, -.15, fl + .3, 3.2, 0x666666, -.35), part(new THREE.SphereGeometry(.04, 10, 8), -.15, fl + .58, 3.1, 0x111111)); // gear stick
+  k.trim.push(box(1.1, .26, 7.2, 0, .78, -.2, 0x1a1a1a)); // chassis
+  const wood = 0x7a4b2a; k.trim.push(box(W, .14, 5.3, 0, 1.06, -1.0, 0x5a3a22)); for (const s of [1, -1]) addP(k, wood, box(.08, 1.25, 5.3, s * (hw - .04), 1.76, -1.0, wood));
+  addP(k, wood, box(W, 1.7, .08, 0, 1.92, 1.66, wood)); addP(k, wood, box(W, 1.25, .08, 0, 1.76, -3.62, wood));
+  for (let z = -3.2; z < 1.6; z += 1.1) for (const s of [1, -1]) k.trim.push(box(.1, 1.27, .08, s * (hw - .02), 1.76, z, 0x2a2a2a));
+  k.trim.push(rbox(W - .02, .55, 5.2, 0, 2.62, -1.0, 0x2f6fa8, .22));
+  for (const s of [1, -1]) { k.tail.push(rbox(.22, .16, .05, s * .95, .9, -3.68, 0, .03)); addWheel(k, s * (hw - .2), .5, 2.7, .5, .32); addWheel(k, s * (hw - .2), .5, -1.55, .5, .32, true); addWheel(k, s * (hw - .2), .5, -2.75, .5, .32, true); k.trim.push(box(.04, .45, .5, s * (hw - .2), .62, -3.35, 0x111111)); }
+  const g = finishP(k, clear, { bw: W + .6, bl: 8 }), B = g.userData.body;
+  B.add(g.userData.sw = piece(q => q.trim.push(part(new THREE.TorusGeometry(.24, .025, 8, 28), 0, 0, 0, 0x161616), box(.44, .04, .03, 0, 0, 0, 0x1c1c1c), cyl(.07, .07, .05, 0, 0, 0, 0x202020, Math.PI / 2, 0, 0, 14)), [-.55, b0 + .18, 3.2], [-1.0, 0, 0]));
+  B.add(g.userData.rider = piece(q => rider(q, -.55, fl + .4, 2.68, 0xe8e2d0), [0, 0, 0]));
+  plate(B, plateNo(), 0, .45, zf + .15, false, true); plate(B, plateNo(), 0, 1.15, -3.67, true, true); return g; }
 const BUSLIV = [[0xc8102e, 0xf5c400, 0xf6efe0], [0x1f5fa8, 0xf2f2f2, 0x1f5fa8], [0x1d7f3f, 0xf3efe0, 0xf5c400], [0xe36a12, 0xf7f2e8, 0x6b2b0a], [0x5b2d8e, 0xf2f2f2, 0xf5c400]];
 const DESTS = [['തമ്പാനൂർ', 'THAMPANOOR'], ['കോവളം', 'KOVALAM'], ['കഴക്കൂട്ടം', 'KAZHAKOOTTAM'], ['പേരൂർക്കട', 'PEROORKADA'], ['മെഡിക്കൽ കോളേജ്', 'MEDICAL COLLEGE'], ['വിഴിഞ്ഞം', 'VIZHINJAM']];
 const destMats = [];
@@ -3302,11 +3444,11 @@ let busG, busWheels = [], doorPanel, headL, busGlass, busBeam = null;
 // the vehicles you can drive: size (for crashes, people and cameras), wheelbase (turning), top speed and pull
 const VEHS = [
   { k: 'bus', name: 'KSRTC bus', ic: '🚌', len: 11.1, hw: 1.25, wb: 6.2, vmax: 30, acc: 3.6, cam: [6.5, -17, 2, 8] },
-  { k: 'car', name: 'Car', ic: '🚗', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.33, 1.16, .15], make: () => makeCar(0xd9d9d9, 'hatch') },
-  { k: 'suv', name: 'SUV / jeep', ic: '🚙', len: 4.5, hw: .95, wb: 2.75, vmax: 42, acc: 5.2, cam: [3.6, -9.5, 1.3, 6], eye: [-.36, 1.45, .3], make: () => makeCar(0x1f3a5f, 'suv') },
-  { k: 'auto', name: 'Autorickshaw', ic: '🛺', len: 2.6, hw: .7, wb: 1.85, vmax: 19, acc: 3.4, cam: [2.8, -7, 1, 5], eye: [0, 1.3, .3], make: () => makeAuto() },
-  { k: 'scooter', name: 'Bike / scooter', ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.5, -.15], make: () => makeScooter(0xb3121b) },
-  { k: 'lorry', name: 'Lorry', ic: '🚚', len: 7.7, hw: 1.2, wb: 4.6, vmax: 27, acc: 2.8, cam: [5.5, -15, 2, 8], eye: [-.6, 2.3, 3.1], make: () => makeHeavy('lorry', 3) }];
+  { k: 'car', name: 'Car', ic: '🚗', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.36, 1.24, -.4], make: () => playerCar({ W: 1.7, f: 1.95, r: -1.95, sill: .3, fl: .42, b0: .92, b1: .98, rf: 1.46, wb: 1.0, wt: .2, rt: -1.42, rb: -1.85, rby: .98, hf: .76, wr: .31, wz: 1.25, bz: -.18, cz: -1.2, col: 0xd9d9d9, seat: 0x3b3632, spoiler: true }) },
+  { k: 'suv', name: 'SUV / jeep', ic: '🚙', len: 4.5, hw: .95, wb: 2.75, vmax: 42, acc: 5.2, cam: [3.6, -9.5, 1.3, 6], eye: [-.38, 1.4, -.1], make: () => playerCar({ W: 1.82, f: 2.27, r: -2.28, sill: .42, fl: .56, b0: 1.1, b1: 1.14, rf: 1.68, wb: 1.42, wt: .75, rt: -2.05, rb: -2.2, rby: 1.12, hf: 1.0, wr: .38, wz: 1.45, bz: .1, cz: -1.25, col: 0x1f3a5f, seat: 0x2c2a28, rails: true }) },
+  { k: 'auto', name: 'Autorickshaw', ic: '🛺', len: 2.6, hw: .7, wb: 1.85, vmax: 19, acc: 3.4, cam: [2.8, -7, 1, 5], eye: [0, 1.72, .28], make: () => playerAuto() },
+  { k: 'scooter', name: 'Bike / scooter', ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.62, -.2], make: () => playerScooter() },
+  { k: 'lorry', name: 'Lorry', ic: '🚚', len: 7.7, hw: 1.2, wb: 4.6, vmax: 27, acc: 2.8, cam: [5.5, -15, 2, 8], eye: [-.55, 2.36, 2.6], make: () => playerLorry() }];
 let VP = VEHS[0], pvMesh = null, busKids = null;
 function setVehicle(k) {
   const v = VEHS.find(q => q.k === k) || VEHS[0];
@@ -3314,7 +3456,7 @@ function setVehicle(k) {
   if (bus.doorOpen) setDoor(false);
   if (pvMesh) { busG.remove(pvMesh); pvMesh = null; }
   for (const o of busKids) o.visible = v.k === 'bus';
-  if (v.make) { pvMesh = v.make(); pvMesh.traverse(o => { if (o.isMesh) o.castShadow = true; }); busG.add(pvMesh); }
+  if (v.make) { pvMesh = v.make(); pvMesh.traverse(o => { if (o.isMesh) o.castShadow = o.material !== clearMat && !(o.material && o.material.map); }); busG.add(pvMesh); }
   VP = v; headL.position.set(0, v.k === 'scooter' ? 1.1 : 1, v.len / 2); headL.target.position.set(0, -1, v.len / 2 + 25);
   busBeam.position.z = v.len / 2 + 11.5 - 17; busBeam.scale.x = clamp(v.hw / 1.25, .45, 1);
   $('stopbox').style.display = v.k === 'bus' ? '' : 'none'; $('bDoor').style.display = v.k === 'bus' ? '' : 'none';
@@ -3724,6 +3866,7 @@ function updateBus(dt) {
   doorPanel.position.z = 2.9 - bus.door * 1.05; doorPanel.position.x = 1.27 + bus.door * .04;
   for (const w of busWheels) { w.w.rotation.x += bus.v / .52 * dt; if (w.front) w.piv.rotation.y = bus.steer; }
   if (pvMesh) { const ud = pvMesh.userData; for (const w of ud.wheels || []) { w.spin.rotation.x += bus.v * dt / w.r; if (w.front) w.steer.rotation.y = bus.steer; }
+    if (ud.sw) ud.sw.children[0].rotation.z = -bus.steer * 2.6; if (ud.bar) ud.bar.rotation.y = bus.steer * .8; if (ud.rider) ud.rider.visible = camMode !== 1;
     if (VP.k === 'scooter') pvMesh.rotation.z += (clamp(-bus.v * bus.yaw * .09, -.45, .45) - pvMesh.rotation.z) * Math.min(1, dt * 5); }
   bus.swSpin.rotation.z = -bus.steer * 7;
   bus.needle.rotation.z = THREE.MathUtils.degToRad(225 - 270 * clamp(Math.abs(bus.v) * 3.6 / 80, 0, 1)) - Math.PI / 2;
@@ -3787,7 +3930,7 @@ function updateCamera(dt) {
     if (!look.drag) { look.idle += dt; if (look.idle > 1.5) { look.yaw *= Math.pow(.15, dt); look.pitch *= Math.pow(.15, dt); } }
     look.t += dt * Math.abs(bus.v);
     const bob = Math.sin(look.t * 1.7) * .006 * Math.min(1, Math.abs(bus.v) / 5), lean = -bus.steer * Math.abs(bus.v) * .006;
-    const e = VP.eye ? new THREE.Vector3(...VP.eye).add(camMode === 2 ? new THREE.Vector3(.5, 0, -.3) : new THREE.Vector3()) : camMode === 1 ? bus.eye : new THREE.Vector3(.62, 2.05, -1.6);
+    const e = VP.eye ? (camMode === 2 ? (VP.eye[0] ? new THREE.Vector3(-VP.eye[0] * (VP.k === 'lorry' ? 1.6 : 1), VP.eye[1] - .03, VP.eye[2]) : new THREE.Vector3(.25, VP.eye[1] - (VP.k === 'auto' ? .35 : -.02), VP.eye[2] - (VP.k === 'auto' ? 1.1 : .45))) : new THREE.Vector3(...VP.eye)) : camMode === 1 ? bus.eye : new THREE.Vector3(.62, 2.05, -1.6);
     const yaw = look.yaw + (camMode === 1 ? bus.steer * .45 : 1.15), pit = look.pitch + (camMode === 1 ? -.1 : -.06);
     const ex = e.x + lean, ey = e.y + bob + shake * .4;
     camera.position.copy(W(ex, ey, e.z));
