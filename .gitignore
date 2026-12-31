@@ -1,0 +1,5 @@
+# raw map downloads (825 MB; one file is over GitHub's 100 MB limit). Get them again with the scripts in tools/
+tools/work/
+__pycache__/
+*.pyc
+.DS_Store

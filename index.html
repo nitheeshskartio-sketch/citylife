@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trivandrum bus ride</title>
+<meta name="claude:search" content="A 3D bus driving game set on a miniature table-top model of Thiruvananthapuram, built from real OpenStreetMap streets and building outlines along MG Road from East Fort to Palayam. Drive or autopilot a red city bus, stop at real bus stops to pick up passengers, and switch between chase, driver, passenger, cinematic, drone, top-down and free cameras. Includes traffic of cars, autorickshaws, scooters and other buses, walking people, shops, coconut palms and landmarks like the temple gopuram and Secretariat. Three.js diorama city simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Chettan+2:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--red:#c8102e;--yel:#f5b800;--ink:#fff8e6;--panel:rgba(14,30,22,.82)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#cfe0d4;color:var(--ink);font:15px/1.4 "Baloo Chettan 2",system-ui,sans-serif}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.panel{background:var(--panel);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px)}
+#top{position:fixed;top:10px;left:10px;display:flex;gap:6px;align-items:center;pointer-events:auto}
+#bMenu{min-height:36px;padding:4px 12px;font-size:18px;line-height:1}
+#clock{display:flex;align-items:baseline;gap:6px;padding:5px 10px}
+#clock b{font-size:17px;font-weight:800;color:var(--yel);font-variant-numeric:tabular-nums}
+#clock span{font-size:12px;opacity:.8}
+button{font:inherit;font-weight:700;font-size:14px;color:var(--ink);background:rgba(14,30,22,.82);border:2px solid transparent;border-radius:10px;padding:6px 11px;min-height:38px;cursor:pointer}
+button:hover{border-color:rgba(245,184,0,.5)}
+button.on{background:var(--red);border-color:var(--yel)}
+button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+#mapbox{position:fixed;top:10px;right:10px;width:150px;padding:4px;opacity:.92}
+#mini{width:142px;height:142px;display:block;border-radius:8px;background:#5f7a4a}
+#mapbox small{display:block;text-align:center;font-size:10px;opacity:.7;line-height:1.2;margin-top:2px}
+#dash{position:fixed;left:10px;bottom:10px;display:flex;gap:6px;align-items:flex-end;pointer-events:none}
+#spd{min-width:76px;text-align:center;padding:4px 8px}
+#spd b{font-size:30px;line-height:1;font-weight:800;color:var(--yel);display:block}
+#spd span{font-size:11px;opacity:.8}
+#stopbox{max-width:260px;padding:5px 10px}
+#stopbox .k{font-size:12px;opacity:.8;line-height:1.25}
+#sigst[data-s=r]{color:#ff6b5e;opacity:1;font-weight:700}#sigst[data-s=a]{color:#ffb300;opacity:1}#sigst[data-s=g]{color:#5fdc8a;opacity:1}
+#doorst.req{color:#ffcf4d;opacity:1;font-weight:700}
+#nstop{font-size:17px;font-weight:800;line-height:1.15}
+#nstop i{font-style:normal;font-size:13px;color:var(--yel);margin-left:6px}
+#stats{font-size:12px;padding:5px 10px;line-height:1.5}
+#stats b{color:var(--yel);font-size:14px}
+#dmgtrack{height:5px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden;margin-top:2px}
+#dmgbar{height:100%;width:0;background:#3fbf6a;transition:width .3s}
+#menu{position:fixed;top:56px;left:10px;width:min(380px,calc(100vw - 20px));max-height:calc(100vh - 160px);overflow:auto;display:none;z-index:5;padding:12px 14px}
+#menu.open{display:block}
+#menu h2{margin:0;font-size:19px;color:var(--yel);line-height:1.1}
+#menu h3{margin:12px 0 5px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}
+#menu .sub{font-size:13px;opacity:.85}
+#menu .row{display:flex;flex-wrap:wrap;gap:6px}
+#menu #clkp{font-size:13px;margin-bottom:6px}
+#help{font-size:13px}
+#help kbd{display:inline-block;min-width:22px;text-align:center;background:rgba(255,255,255,.14);border-radius:5px;padding:0 5px;margin-right:3px;font:700 12px/20px system-ui}
+#help p{margin:3px 0}
+#stopbox{display:none!important}
+#area{padding:5px 10px;font-weight:800;font-size:15px;color:var(--ink)}
+#switch{position:fixed;inset:0;display:grid;place-items:center;background:#173326;z-index:9;text-align:center}#switch h1{margin:0 0 6px;font-size:40px;color:var(--yel);font-weight:800}#switch p{margin:0;opacity:.85}
+#toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);font-size:18px;font-weight:700;opacity:0;transition:opacity .4s;pointer-events:none;text-align:center}
+#toast.show{opacity:1}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#173326;z-index:9;text-align:center;padding:20px}
+#load h1{margin:0 0 4px;font-size:40px;line-height:1.05;color:var(--yel);font-weight:800}
+#load p{margin:0 0 18px;opacity:.85}
+#loadtrack{width:min(360px,80vw);height:10px;border-radius:6px;background:rgba(255,255,255,.15);overflow:hidden;margin:0 auto}
+#loadbar{height:100%;width:0;background:var(--red);transition:width .2s}
+#loadmsg{margin-top:10px;font-size:14px}
+#touch{position:fixed;inset:auto 0 0 0;display:none;pointer-events:none}
+#touch button{pointer-events:auto;position:fixed;bottom:150px;width:72px;height:72px;border-radius:50%;font-size:22px;user-select:none;-webkit-user-select:none;touch-action:none}
+#tl{left:14px}#tr{left:96px}#tb{right:96px}#tg{right:14px;background:var(--red)!important}
+.touchy #touch{display:block}
+@media(max-width:720px){#mapbox{width:110px}#mini{width:102px;height:102px}#stats{display:none}#stopbox{max-width:170px}#nstop{font-size:15px}button{font-size:13px;padding:5px 8px}}
+@media(prefers-reduced-motion:reduce){#toast,#loadbar{transition:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="load"><div><h1 id="loadh">Trivandrum bus ride</h1><p>Drive anywhere in Thiruvananthapuram, on a miniature model of the real streets</p><div id="loadtrack"><div id="loadbar"></div></div><div id="loadmsg">Loading the map…</div></div></div>
+<div id="stage"></div>
+<div id="top">
+  <button id="bMenu" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button>
+  <div id="clock" class="panel"><b id="clk">07:30 AM</b><span id="clkd">Monday</span></div><div id="area" class="panel"></div>
+</div>
+<div id="menu" class="panel" role="dialog" aria-label="Menu">
+  <h2>കിഴക്കേകോട്ട → പാളയം</h2><div class="sub">East Fort to Palayam · MG Road</div>
+  <h3>Go to</h3><div class="row" id="goto"></div>
+  <h3>Camera</h3><div class="row" id="cams"></div>
+  <h3>Drive</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bReset">Reset bus</button></div>
+  <h3>Time &amp; weather</h3><div id="clkp"></div><div class="row"><button id="bTime">Day</button><button id="bRate">1 min/s</button><button id="bWx">Clear</button></div>
+  <h3>View</h3><div class="row"><button id="bTilt">Toy lens</button><button id="bLbl">Labels</button></div>
+  <h3>Keys</h3>
+  <div id="help">
+    <p><kbd>W</kbd><kbd>S</kbd> drive / brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake</p>
+    <p><kbd>H</kbd> horn · <kbd>E</kbd> doors · <kbd>P</kbd> autopilot · <kbd>R</kbd> repair &amp; reset</p>
+    <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> labels · <kbd>T</kbd> toy lens · <kbd>M</kbd> sound</p>
+    <p><kbd>N</kbd> skip ahead in time · <kbd>B</kbd> clock speed · <kbd>K</kbd> weather</p>
+    <p><kbd>Esc</kbd> or <kbd>Tab</kbd> open / close this menu</p>
+    <p>In driver view, drag to look around. Stop near a shelter and open the doors to pick people up. Crashes damage the bus.</p>
+  </div>
+</div>
+<div id="mapbox" class="panel"><canvas id="mini" width="396" height="396"></canvas><small>© OpenStreetMap contributors · Google Open Buildings (CC BY 4.0)</small></div>
+<div id="dash">
+  <div id="spd" class="panel"><b id="kmh">0</b><span>km/h</span></div>
+  <div id="stopbox" class="panel"><div class="k" id="stoplabel">Next stop</div><div id="nstop">—</div><div class="k" id="doorst">Doors closed</div><div class="k" id="sigst"></div></div>
+  <div id="stats" class="panel"><span hidden>On board <b id="pax">0</b> · <b id="fare">₹0</b> · <b id="rate">★ 5.0</b></span>Damage <b id="dmg">0%</b><div id="dmgtrack"><div id="dmgbar"></div></div></div>
+</div>
+<div id="toast" class="panel"></div>
+<div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button></div>
+<script type="module" src="game.js?v=20261231f"></script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+# Trivandrum bus ride
+
+A free-roam 3D drive through Thiruvananthapuram, built from real map data
+(© OpenStreetMap contributors, ODbL · Google Open Buildings, CC BY 4.0).
+
+## Run it
+
+### Easiest: the single file (no server)
+
+Run `python3 build_single.py`, then double-click **`Trivandrum bus ride.html`**, which it writes next to this folder.
+It holds the game and all 75 map areas, and opens in Chrome, Edge or Firefox.
+It needs the internet once, to load Three.js and the Malayalam font.
+
+### From this folder (for development)
+
+The browser won't load the map files from `file://`, so serve the folder:
+
+```bash
+python3 -m http.server 5500   # from this folder
+```
+
+Then open <http://localhost:5500/index.html>.
+VS Code's Live Server (port 5500) works too.
+
+After changing `game.js` or the map files, bump `BUILD` near the top of `game.js`
+and the `?v=` tag on the `game.js` script in `index.html`, so browsers don't use old cached copies.
+If the page still looks old, hard-refresh with Ctrl+Shift+R.
+
+### On the web (GitHub Pages)
+
+In the repository on GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**,
+pick branch `main` and folder `/ (root)`, and save. After a minute or two the game is at
+`https://<user>.github.io/<repository>/`.
+
+## Controls
+
+| Key | What it does |
+| --- | --- |
+| W / ↑ | Accelerate |
+| S / ↓ | Brake, then reverse |
+| A D / ← → | Steer |
+| Space | Hand brake |
+| H | Horn |
+| E | Open / close the door |
+| R | Repair and put the bus back on the nearest road |
+| C, 1–7 | Camera views |
+| P | Autopilot |
+| N | Move the clock forward |
+| K | Weather (clear, cloudy, monsoon) |
+| L | Place labels |
+| M | Sound on / off |
+| Esc / Tab | Menu (go to any place in the city) |
+
+On a phone, use the on-screen pedals and steering.
+
+## Files
+
+- `index.html`: the page, the menu and the on-screen controls
+- `game.js`: the whole game
+- `regions/`: one map file per area of the city, plus `index.json`
+- `build_single.py`: makes the single-file version
+- `tools/`: download the map data and build the area files (see `tools/README.md`).
+  The raw downloads go to `tools/work/`, which is not in the repository (too big for GitHub).
+
+## Credits
+
+Map data © OpenStreetMap contributors, under the ODbL; the area files in `regions/` are a derived database under the same licence.
+Building outlines from Google Open Buildings, CC BY 4.0. 3D engine: Three.js.
