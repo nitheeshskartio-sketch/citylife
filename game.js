@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231l'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20261231m'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -232,7 +232,7 @@ async function loadRegionData(id) {
 function readTrip() { // the trip state survives the reload in the window name (works in a sandboxed frame too) and in the address
   try { if (typeof window.name === 'string' && window.name.startsWith('triv-trip:')) { const st = JSON.parse(window.name.slice(10)); window.name = ''; return st; } } catch (e) { window.name = ''; }
   try { const m = location.hash.match(/trip=([^&]+)/); return m ? JSON.parse(decodeURIComponent(m[1])) : null; } catch (e) { return null; } }
-function tripState(extra) { return Object.assign({ r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
+function tripState(extra) { return Object.assign({ r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, veh: VP.k, clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
 function switchRegion(r, st) {
   if (switching) return;
   { let log = []; try { log = JSON.parse(sessionStorage.getItem('triv-sw') || '[]'); } catch (e) {} const now = Date.now(); log = log.filter(t => now - t < 40000); // never reload in a loop
@@ -1477,7 +1477,7 @@ function updateLocals(dt) {
     if (humpAt(v.x, v.z) > 0) target = Math.min(target, 2);
     // the bus or another vehicle ahead: stop; the bus coming the other way on a narrow lane: pull in to the left and wait
     let gap = 99; const me = { x: v.x, z: v.z, h: v.h, len: v.len, hw: v.hw };
-    for (const o of [{ x: bus.x, z: bus.z, h: bus.h, len: 11.2, hw: 1.3, isBus: true }].concat(locals.filter(q => q !== v && q.ri >= 0))) { const dx = o.x - v.x, dz = o.z - v.z, a = dx * hx + dz * hz, lat = Math.abs(-dx * hz + dz * hx);
+    for (const o of [{ x: bus.x, z: bus.z, h: bus.h, len: VP.len + .1, hw: VP.hw + .05, isBus: true }].concat(locals.filter(q => q !== v && q.ri >= 0))) { const dx = o.x - v.x, dz = o.z - v.z, a = dx * hx + dz * hz, lat = Math.abs(-dx * hz + dz * hx);
       if (a > 0 && a < 30 && lat < (o.hw || 1) + v.hw + .6) gap = Math.min(gap, a - (o.len || 4) / 2 - v.len / 2);
       if (o.isBus && a > 0 && a < 40 && lat < 4) { const oncoming = Math.cos(o.h - v.h) < -.5; v.pullT = oncoming && r.w < 7.5 ? 1 : 0; } }
     if (gap < 99) target = Math.min(target, Math.max(0, (gap - 2.2) * .9));
@@ -1866,7 +1866,7 @@ function respawnVeh(v) {
 const poseOf = (o) => o.rx !== undefined ? { x: o.rx, z: o.rz, h: o.rh, len: o.len, hw: o.hw } : o;
 const hitR = (a, b, pad) => obbHit(poseOf(a), poseOf(b), pad);
 function updateTraffic(dt) {
-  const all = vehicles.concat([{ x: bus.x, z: bus.z, h: bus.h, len: 11.2, hw: 1.3, isBus: true }], specials.map(sp => ({ x: sp.x, z: sp.z, h: sp.h, len: sp.len, hw: 1, speed: sp.v })));
+  const all = vehicles.concat([{ x: bus.x, z: bus.z, h: bus.h, len: VP.len + .1, hw: VP.hw + .05, isBus: true }], specials.map(sp => ({ x: sp.x, z: sp.z, h: sp.h, len: sp.len, hw: 1, speed: sp.v })));
   for (const v of vehicles) {
     if (v.sleep) { if (!v.away) { v.away = true; v.mesh.visible = false; v.x = v.rx = 1e5 + v.len * 50; v.z = v.rz = 1e5; v.speed = 0; } continue; }
     if (v.away) { v.away = false; v.mesh.visible = true; respawnVeh(v); }
@@ -2779,6 +2779,11 @@ function addCrowd(list, when, fast = false, drums = false) {
 }
 const CLOTH = [0xf8f6ee, 0xf3ecd6, 0xc0392b, 0x16a085, 0xf39c12, 0x8e44ad, 0x2980b9, 0xe84393, 0x2f6fb0, 0x27ae60, 0xf1c40f, 0x34495e, 0xd35400, 0xecf0f1, 0x7fb3d5];
 const freeSpot = (x, z, m = .6) => !inBuilding(x, z) && !onRoad(x, z, m, false) && !onDeckRoad(x, z, 1) && !inWaterAt(x, z);
+function deepWaterAt(x, z) { // ponds, lakes, the sea, and the rivers and canals (not drains); never on a road or a bridge deck
+  if (onRoad(x, z, 0, true) || elevAt(x, z) > .4) return false; if (inWaterAt(x, z)) return true;
+  for (const [w, f] of D.wlines || []) { if (w < 3) continue; const p = f._p ||= V(f); for (let k = 0; k + 1 < p.length; k++) { const a = p[k], b = p[k + 1]; if (Math.min(a[0], b[0]) - w > x || Math.max(a[0], b[0]) + w < x || Math.min(a[1], b[1]) - w > z || Math.max(a[1], b[1]) + w < z) continue; if (segD(x, z, a, b) < w / 2 - .5) return true; } }
+  return false;
+}
 function inWaterAt(x, z) { for (const p of waterPolys()) if (x > p.bb[0] && x < p.bb[2] && z > p.bb[1] && z < p.bb[3] && pip(x, z, p.p)) return true; return false; }
 let _wp = null; function waterPolys() { return _wp ||= [...D.water, ...(D.sea || [])].map(V).map(p => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const q of p) { a = Math.min(a, q[0]); b = Math.min(b, q[1]); c = Math.max(c, q[0]); d = Math.max(d, q[1]); } return { p, bb: [a, b, c, d] }; }); }
 function scatter(cx, cz, r0, r1, n, test = freeSpot) { const out = []; for (let k = 0; k < n * 6 && out.length < n; k++) { const a = rnd() * 6.283, r = r0 + Math.sqrt(rnd()) * (r1 - r0), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; if (test(x, z) && !out.some(o => Math.abs(o[0] - x) < .55 && Math.abs(o[1] - z) < .55)) out.push([x, z]); } return out; }
@@ -3293,7 +3298,29 @@ function updatePeds(dt) {
 
 // ---------- the player's bus ----------
 const bus = { rating: 5, delivered: 0, hand: 0, yaw: 0, roll: 0, dmg: 0, broken: false, x: 0, z: 0, h: 0, v: 0, steer: 0, door: 0, doorOpen: false, pax: 0, fare: 0, auto: false, rdir: 1, dwell: 0, served: new Set(), shake: 0, turn: 0 };
-let busG, busWheels = [], doorPanel, headL, busGlass;
+let busG, busWheels = [], doorPanel, headL, busGlass, busBeam = null;
+// the vehicles you can drive: size (for crashes, people and cameras), wheelbase (turning), top speed and pull
+const VEHS = [
+  { k: 'bus', name: 'KSRTC bus', ic: '🚌', len: 11.1, hw: 1.25, wb: 6.2, vmax: 30, acc: 3.6, cam: [6.5, -17, 2, 8] },
+  { k: 'car', name: 'Car', ic: '🚗', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.33, 1.16, .15], make: () => makeCar(0xd9d9d9, 'hatch') },
+  { k: 'suv', name: 'SUV / jeep', ic: '🚙', len: 4.5, hw: .95, wb: 2.75, vmax: 42, acc: 5.2, cam: [3.6, -9.5, 1.3, 6], eye: [-.36, 1.45, .3], make: () => makeCar(0x1f3a5f, 'suv') },
+  { k: 'auto', name: 'Autorickshaw', ic: '🛺', len: 2.6, hw: .7, wb: 1.85, vmax: 19, acc: 3.4, cam: [2.8, -7, 1, 5], eye: [0, 1.3, .3], make: () => makeAuto() },
+  { k: 'scooter', name: 'Bike / scooter', ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.5, -.15], make: () => makeScooter(0xb3121b) },
+  { k: 'lorry', name: 'Lorry', ic: '🚚', len: 7.7, hw: 1.2, wb: 4.6, vmax: 27, acc: 2.8, cam: [5.5, -15, 2, 8], eye: [-.6, 2.3, 3.1], make: () => makeHeavy('lorry', 3) }];
+let VP = VEHS[0], pvMesh = null, busKids = null;
+function setVehicle(k) {
+  const v = VEHS.find(q => q.k === k) || VEHS[0];
+  if (!busKids) busKids = busG.children.filter(o => o !== headL && o !== headL.target && o !== busBeam);
+  if (bus.doorOpen) setDoor(false);
+  if (pvMesh) { busG.remove(pvMesh); pvMesh = null; }
+  for (const o of busKids) o.visible = v.k === 'bus';
+  if (v.make) { pvMesh = v.make(); pvMesh.traverse(o => { if (o.isMesh) o.castShadow = true; }); busG.add(pvMesh); }
+  VP = v; headL.position.set(0, v.k === 'scooter' ? 1.1 : 1, v.len / 2); headL.target.position.set(0, -1, v.len / 2 + 25);
+  busBeam.position.z = v.len / 2 + 11.5 - 17; busBeam.scale.x = clamp(v.hw / 1.25, .45, 1);
+  $('stopbox').style.display = v.k === 'bus' ? '' : 'none'; $('bDoor').style.display = v.k === 'bus' ? '' : 'none';
+  document.querySelectorAll('#vehs button').forEach(b => b.classList.toggle('on', b.dataset.k === v.k));
+  if (busHits(bus.x, bus.z, bus.h)) placeOnNearestRoad(); // a bigger vehicle may not fit where the small one stood
+}
 function buildBus() {
   busG = new THREE.Group(); root.add(busG);
   const liv = BUSLIV[0];
@@ -3323,7 +3350,7 @@ function buildBus() {
     const piv = new THREE.Group(); piv.position.set(x, .52, z); const wk = kit(); addWheel(wk, 0, 0, 0, .52, ww, true); const w = assemble(wk); piv.add(w); busG.add(piv); busWheels.push({ piv, w, front: z > 0 });
   }
   headL = new THREE.SpotLight(0xfff2cc, 0, 9, .62, .45, 1); headL.position.set(0, 1, 5.6); headL.target.position.set(0, -1, 30); busG.add(headL, headL.target); /* fades out about 55 m ahead (world units are miniature) */
-  busG.add(beamMesh(3.6, 26, 17)); // the beam's pool on the road, for the far end the spotlight's falloff doesn't reach
+  busBeam = beamMesh(3.6, 26, 17); busG.add(busBeam); // the beam's pool on the road, for the far end the spotlight's falloff doesn't reach
   busG.traverse(o => { if (o.isMesh && o !== busGlass) o.castShadow = true; });
   // start at East Fort, facing north along MG Road
   resetBus(0);
@@ -3407,6 +3434,7 @@ function damage(sp, hit) {
   if (riders.length) bus.rating = Math.max(1, bus.rating - Math.min(.5, sp * .04));
   const amt = hit.k === 'e' ? 0 : Math.min(45, sp * (hit.k === 'p' ? .9 : hit.k === 'v' ? 2.6 : hit.k === 'o' ? OBK[hit.ok] ?? 3 : hit.k === 'w' ? 3.2 : 3.4));
   bus.dmg = Math.min(100, bus.dmg + amt);
+  if (VP.k !== 'bus') return; // dents and cracks are drawn on the bus body
   const { lx, lz } = hit, sz = .5 + Math.min(1.1, sp * .07);
   const y = .7 + rnd() * .9;
   if (lz > 5.2) { addDecal(dentMat, sz, sz, clamp(lx, -1.1, 1.1), y, 5.56, 0); if (sp > 3 || bus.dmg > 30) addDecal(crackMat, .9 + sp * .05, .8, clamp(lx, -.9, .9) * .8, 2.15, 5.555, 0); }
@@ -3430,7 +3458,7 @@ function updateDamageFx(dt) {
 }
 function repairBus() {
   for (const m of decals) { busG.remove(m); m.geometry.dispose(); } decals.length = 0;
-  bus.dmg = 0; bus.broken = false; drawDamage();
+  bus.dmg = 0; bus.broken = false; bus.sunk = false; bus.sink = 0; drawDamage();
   if (bus.doorOpen) setDoor(false);
   placeOnNearestRoad();
 }
@@ -3451,11 +3479,11 @@ function placeOnNearestRoad() { // the bus is put on the nearest clear spot of a
 }
 function resetBus(s) {
   const [x, z, tx, tz] = alongD(s, bus.rdir), d = bus.rdir;
-  const off = 2.4; bus.x = x + tz * off * d; bus.z = z - tx * off * d; bus.h = Math.atan2(tx * d, tz * d); bus.v = 0; bus.steer = 0; bus.hand = 0; bus.yaw = 0; bus.roll = 0;
+  const off = 2.4; bus.x = x + tz * off * d; bus.z = z - tx * off * d; bus.h = Math.atan2(tx * d, tz * d); bus.v = 0; bus.steer = 0; bus.hand = 0; bus.yaw = 0; bus.spin = 0; bus.roll = 0; bus.sunk = false; bus.sink = 0;
 }
 function busDoorWorld() { const lx = 1.6, lz = 2.9, c = Math.cos(bus.h), s = Math.sin(bus.h); return [bus.x + lx * c + lz * s, bus.z - lx * s + lz * c]; }
 // people in or just ahead of the bus's footprint (not the ones stepping on/off at the door)
-function sideOut(p, h, x, z, extra) { const c = Math.cos(h), s = Math.sin(h), dx = p.x - x, dz = p.z - z, lx = dx * c - dz * s, sd = lx >= 0 ? 1 : -1, need = 1.6 + extra - Math.abs(lx); p.x += c * sd * need; p.z -= s * sd * need; return sd; }
+function sideOut(p, h, x, z, extra) { const c = Math.cos(h), s = Math.sin(h), dx = p.x - x, dz = p.z - z, lx = dx * c - dz * s, sd = lx >= 0 ? 1 : -1, need = VP.hw + .35 + extra - Math.abs(lx); p.x += c * sd * need; p.z -= s * sd * need; return sd; }
 function stepAside(p, h, x, z) { sideOut(p, h, x, z, .35); } // a slow bus: the person hops out of the way
 function knockPed(p, sp, h, x, z) { // a fast bus: the person is thrown to the side, lies there a moment, then gets up and goes on
   if (p.mode === 'police' || p.mode === 'down') return; const sd = sideOut(p, h, x, z, .6 + Math.min(1.5, sp * .12));
@@ -3467,7 +3495,7 @@ function pedNear(x, z, h, ahead, dir = 1) {
     if (p.mode === 'hide' || p.inBus || p.mode === 'board' || p.mode === 'return' || p.mode === 'down' || p.mode === 'police' || (p.mode === 'leave' && p.t < 4)) continue;
     const dx = p.x - x, dz = p.z - z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
-    if (Math.abs(lx) < 1.6 && (dir > 0 ? lz > 1 && lz < 5.9 + ahead : lz < -1 && lz > -5.9 - ahead)) return p;
+    const hl = VP.len / 2 + .35, lz0 = Math.min(1, VP.len / 4); if (Math.abs(lx) < VP.hw + .35 && (dir > 0 ? lz > lz0 && lz < hl + ahead : lz < -lz0 && lz > -hl - ahead)) return p;
   }
   return null;
 }
@@ -3504,19 +3532,20 @@ function busHits(x, z, h) {
       if (o.d < k.w / 2 - .1 && hh - e0 > 1.6 && hh - e0 < 4.6 && !onIt && Math.abs(s * o.ux + c * o.uz) < .85) return true; // the side of a ramp, too low to pass under
       if (o.d > k.w / 2 + .05 && o.d < k.w / 2 + 1.2 && onIt && hh > 2.2 && e0 - elevAt(wx, wz, s, c, true) > 1.6) return true; } // the crash barrier at the deck edge
     return false; };
-  for (const [lx, lz] of [[1.2, 5.4], [-1.2, 5.4], [1.2, -5.4], [-1.2, -5.4], [1.2, 0], [-1.2, 0], [0, 5.5], [1.2, 2.7], [-1.2, 2.7], [1.2, -2.7], [-1.2, -2.7]]) {
+  const HW = VP.hw - .05, HL = VP.len / 2 - .15;
+  for (const [lx, lz] of [[HW, HL], [-HW, HL], [HW, -HL], [-HW, -HL], [HW, 0], [-HW, 0], [0, HL + .1], [HW, HL / 2], [-HW, HL / 2], [HW, -HL / 2], [-HW, -HL / 2]]) {
     const wx = x + lx * c + lz * s, wz = z - lx * s + lz * c;
     if (inBuilding(wx, wz)) return { k: 'b', lx, lz };
     if (nearDeck && wallAt(wx, wz)) return { k: 'w', lx, lz };
     if (wx < bounds[0] + 2 || wx > bounds[2] - 2 || wz < bounds[1] + 2 || wz > bounds[3] - 2) return { k: 'e', lx, lz };
   }
   const loc = (ox, oz) => { const dx = ox - x, dz = oz - z; return [dx * c - dz * s, dx * s + dz * c]; };
-  const me = { x, z, h, len: 11.1, hw: 1.25 };
+  const me = { x, z, h, len: VP.len, hw: VP.hw };
   for (const v0 of vehicles.concat(specials, locals)) { if (v0.local && v0.ri < 0) continue; const v = poseOf(v0); if (Math.abs(v.x - x) > 15 || Math.abs(v.z - z) > 15) continue;
-    if (obbHit(me, { x: v.x, z: v.z, h: v.h, len: v.len || 4.6, hw: v.hw || 1 }, 0)) { const [lx, lz] = loc(v.x, v.z); return { k: 'v', veh: v0, vh: v.h, lx: clamp(lx, -1.25, 1.25), lz: clamp(lz, -5.5, 5.5) }; } }
+    if (obbHit(me, { x: v.x, z: v.z, h: v.h, len: v.len || 4.6, hw: v.hw || 1 }, 0)) { const [lx, lz] = loc(v.x, v.z); return { k: 'v', veh: v0, vh: v.h, lx: clamp(lx, -VP.hw, VP.hw), lz: clamp(lz, -VP.len / 2, VP.len / 2) }; } }
   const ci = Math.floor(x / BCELL), cj = Math.floor(z / BCELL);
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const [ox, oz, r, kind] of oHash.get(hk(i, j)) || []) {
-    const [lx, lz] = loc(ox, oz); if (Math.abs(lx) < 1.25 + r && Math.abs(lz) < 5.5 + r) { if (kind === 'S') { busSoft = true; continue; } return { k: 'o', ok: kind || 'H', lx: clamp(lx, -1.25, 1.25), lz: clamp(lz, -5.5, 5.5) }; }
+    const [lx, lz] = loc(ox, oz); if (Math.abs(lx) < VP.hw + r && Math.abs(lz) < VP.len / 2 + r) { if (kind === 'S') { busSoft = true; continue; } return { k: 'o', ok: kind || 'H', ox, oz, r, lx: clamp(lx, -VP.hw, VP.hw), lz: clamp(lz, -VP.len / 2, VP.len / 2) }; }
   }
   return null;
 }
@@ -3582,14 +3611,14 @@ function updateBus(dt) {
       target *= 1 - rainAmt * .25; if (bus.v < target) thr = clamp((target - bus.v) * .6, 0, 1); else brk = clamp((bus.v - target) * .5, 0, 1);
     }
   } else {
-    thr = (keys.KeyW || keys.ArrowUp || touch.g) && !bus.broken ? 1 : 0; brk = (keys.KeyS || keys.ArrowDown || touch.b) ? 1 : 0;
+    thr = (keys.KeyW || keys.ArrowUp || touch.g) && !bus.broken && !bus.sunk ? 1 : 0; brk = (keys.KeyS || keys.ArrowDown || touch.b) ? 1 : 0;
     st = ((keys.KeyA || keys.ArrowLeft || touch.l) ? 1 : 0) - ((keys.KeyD || keys.ArrowRight || touch.r) ? 1 : 0);
     if (keys.Space) { bus.v *= Math.pow(.05, dt); }
   }
   if (bus.turn > 0 && bus.auto) { /* handled above */ }
   else {
     if (bus.doorOpen) { bus.v *= Math.pow(.01, dt); thr = 0; }
-    if (thr) { if (bus.v < -.2) bus.v += 7 * dt; else bus.v += 3.4 * thr * dt * (1 - bus.v / (25 * (1 - bus.dmg / 160))); } // tops out near 90 km/h
+    if (thr) { if (bus.v < -.2) bus.v += 7 * dt; else bus.v += VP.acc * thr * dt * (1 - bus.v / (VP.vmax * (1 - bus.dmg / 160))); } // tops out near 90 km/h
     if (brk) { if (bus.v > .2) bus.v -= 7 * brk * dt; else if (!bus.auto) bus.v = Math.max(-4, bus.v - 2 * dt); else bus.v = Math.max(0, bus.v - 7 * dt); }
     if (!thr && !brk) bus.v -= Math.sign(bus.v) * Math.min(Math.abs(bus.v), (.35 + Math.abs(bus.v) * .03) * dt);
     // 1. hands on the wheel: keys move the wheel gradually, so a tap gives a small correction and holding gives full lock
@@ -3606,10 +3635,10 @@ function updateBus(dt) {
     const slew = (bus.auto ? 1.6 : 1.2) / (1 + spd * .08);
     bus.steer += clamp(tgt - bus.steer, -slew * dt, slew * dt);
     // 4. turning rate limited by tyre grip, with a little body inertia
-    let yawT = bus.v / 6.2 * Math.tan(bus.steer);
+    let yawT = bus.v / VP.wb * Math.tan(bus.steer);
     if (spd > .5) yawT = clamp(yawT, -3.2 / spd, 3.2 / spd);
     bus.yaw += (yawT - bus.yaw) * Math.min(1, dt * 4.5);
-    const nh = bus.h + bus.yaw * dt;
+    bus.spin = (bus.spin || 0) * Math.pow(.08, dt); const nh = bus.h + (bus.yaw + bus.spin) * dt;
     const nx = bus.x + Math.sin(nh) * bus.v * dt, nz = bus.z + Math.cos(nh) * bus.v * dt;
     busSoft = false; const hit = busHits(nx, nz, nh);
     if (busSoft && Math.abs(bus.v) > 1.5) bus.v *= 1 - Math.min(.5, dt * 2.2); // pushing through bushes and hedges
@@ -3619,15 +3648,30 @@ function updateBus(dt) {
     const stuckIn = hit && busHits(bus.x, bus.z, bus.h); // already overlapping something (a car pulled into the bus, a bad spawn): let it drive out
     const pp = !hit || stuckIn ? pedNear(nx, nz, nh, .4, Math.sign(bus.v)) : null;
     if (pp && Math.abs(bus.v) > .05) { const sp = Math.abs(bus.v);
-      if (sp > 2.2) { knockPed(pp, sp, nh, nx, nz); bus.shake = .15 + Math.min(.3, sp * .03); thud(); damage(sp, { k: 'p', lx: 0, lz: 5.6 * Math.sign(bus.v) }); bus.rating = Math.max(1, bus.rating - .6); bus.v *= .55; }
+      if (sp > 2.2) { knockPed(pp, sp, nh, nx, nz); bus.shake = .15 + Math.min(.3, sp * .03); thud(); damage(sp, { k: 'p', lx: 0, lz: VP.len / 2 * Math.sign(bus.v) }); bus.rating = Math.max(1, bus.rating - .6); bus.v *= .55; }
       else { stepAside(pp, nh, nx, nz); bus.v *= .6; }
       bus.x = nx; bus.z = nz; bus.h = nh;
     }
     else if (stuckIn) { bus.x = nx; bus.z = nz; bus.h = nh; bus.v = clamp(bus.v, -2, 2); }
-    else if (hit) { let sp = Math.abs(bus.v);
-      if (hit.k === 'v') { const o = hit.veh, ov = o.speed ?? o.v ?? 0; sp = Math.abs(bus.v - ov * Math.cos(wrapA((hit.vh ?? o.h) - bus.h))); o.hitT = 2.5 + Math.min(4, sp * .4); if (o.speed !== undefined) o.speed = 0; } // closing speed; the other vehicle stops too
-      const min = hit.k === 'o' && (hit.ok === 'M' || hit.ok === 'A') ? 2 : 1.2;
-      if (sp > min) { bus.shake = .2 + Math.min(.5, sp * .04) * (hit.k === 'o' && hit.ok === 'M' ? .6 : 1); thud(); damage(sp, hit); } bus.v = -bus.v * (hit.k === 'o' && hit.ok !== 'H' ? .08 : .15); bus.yaw = 0; }
+    else if (hit) { // the crash follows what was hit: the push back along the contact's normal, a scrape along it, a spin from an off-centre blow
+      const c = Math.cos(nh), sn = Math.sin(nh), cx = nx + hit.lx * c + hit.lz * sn, cz = nz - hit.lx * sn + hit.lz * c; // the contact point on the body
+      let gx = 0, gz = 0; // normal: from what was hit towards the vehicle
+      if (hit.k === 'o') { gx = cx - hit.ox; gz = cz - hit.oz; }
+      else if (hit.k === 'v') { const o = poseOf(hit.veh); gx = nx - o.x; gz = nz - o.z; }
+      else { for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, px = cx + Math.sin(a) * 1.6, pz = cz + Math.cos(a) * 1.6; if (!inBuilding(px, pz) && !(hit.k === 'w' && busHits(px, pz, nh))) { gx += Math.sin(a); gz += Math.cos(a); } } }
+      let gl = Math.hypot(gx, gz); if (gl < 1e-3) { gx = -Math.sin(nh) * Math.sign(bus.v || 1); gz = -Math.cos(nh) * Math.sign(bus.v || 1); gl = 1; } gx /= gl; gz /= gl;
+      let ovx = 0, ovz = 0; if (hit.k === 'v') { const o = hit.veh, ov = o.speed ?? o.v ?? 0, oh = hit.vh ?? o.h; ovx = Math.sin(oh) * ov; ovz = Math.cos(oh) * ov; }
+      const vx = Math.sin(nh) * bus.v - ovx, vz = Math.cos(nh) * bus.v - ovz, vn = vx * gx + vz * gz, impact = Math.max(0, -vn); // closing speed along the normal
+      const kind = hit.k === 'o' ? hit.ok : hit.k, E = { H: .22, C: .3, M: .12, A: .08, b: .2, w: .3, v: .35, e: .1 }[kind] ?? .2, F = kind === 'M' || kind === 'A' ? .7 : .82; // bounce, and scrape friction
+      if (hit.k === 'v') { const o = hit.veh; o.hitT = 2.5 + Math.min(4, impact * .4); if (o.speed !== undefined) o.speed = Math.max(0, o.speed - impact * .6); }
+      const min = kind === 'M' || kind === 'A' ? 2 : 1.2;
+      if (impact > min) { bus.shake = .2 + Math.min(.5, impact * .04) * (kind === 'M' ? .6 : 1); thud(); damage(impact, hit); }
+      const tx = (vx - vn * gx) * F, tz = (vz - vn * gz) * F, rx = tx + gx * impact * E + ovx, rz = tz + gz * impact * E + ovz; // the velocity after the hit
+      const hx = Math.sin(bus.h), hz = Math.cos(bus.h); bus.v = rx * hx + rz * hz;
+      const rxw = cx - nx, rzw = cz - nz; bus.spin = clamp((bus.spin || 0) + (rzw * gx - rxw * gz) * impact * .09 / Math.max(1.5, VP.len * .45), -1.6, 1.6); // an off-centre blow turns the vehicle
+      if (impact < Math.hypot(vx, vz) * .75 && Math.abs(bus.v) > 1) { const want = Math.atan2(rx * Math.sign(bus.v), rz * Math.sign(bus.v)), d = wrapA(want - bus.h); bus.h += clamp(d, -.06, .06); } // a glancing hit: the vehicle swings along the wall
+      for (const f of [1, .5]) { const px = bus.x + rx * dt * f + gx * .04, pz = bus.z + rz * dt * f + gz * .04; if (!busHits(px, pz, bus.h)) { bus.x = px; bus.z = pz; break; } } // and slides along it
+    }
     else { bus.x = nx; bus.z = nz; bus.h = nh; }
   }
   // which way are we going along the route? (manual driving can turn round anywhere)
@@ -3673,10 +3717,14 @@ function updateBus(dt) {
       if (key === 'hf' && sp > 6.5 && !bus.auto) { toast(`Speed hump! Slow down (${Math.round(sp * 3.6)} km/h)`); if (riders.length) bus.rating = Math.max(1, bus.rating - .15); } } bus[key] = hh > .05; }
   bus.jolt = Math.max(0, (bus.jolt || 0) - dt * .5); bus.joltT = (bus.joltT || 0) + dt * 22;
   const eF = elevAt(bus.x + fh * 3.5, bus.z + fc * 3.5, fh, fc, true) + hF, eB = elevAt(bus.x - fh * 3.4, bus.z - fc * 3.4, fh, fc, true) + hB;
-  busG.rotation.order = 'YXZ'; busG.rotation.z = bus.roll; busG.rotation.x = bus.pitch - Math.atan2(eF - eB, 6.9);
-  busG.position.y = (eF + eB) / 2 + (Math.sin(bus.odo * 1.3) * .014 + Math.sin(bus.odo * .41 + 2) * .01) * sv + Math.sin(bus.joltT) * bus.jolt * Math.min(1, bus.jolt * 12);
+  busG.rotation.order = 'YXZ'; busG.rotation.z = bus.roll + (bus.sink || 0) * (bus.sinkR || 0); busG.rotation.x = bus.pitch - Math.atan2(eF - eB, 6.9) + (bus.sink || 0) * .18; // nose down as it sinks
+  if ((bus.wT = (bus.wT || 0) - dt) < 0) { bus.wT = .15; if (!bus.sunk && deepWaterAt(bus.x, bus.z)) { bus.sunk = true; bus.sinkR = (Math.random() - .5) * .5; splash(); } }
+  if (bus.sunk) { bus.sink = Math.min(1, (bus.sink || 0) + dt * .45); bus.v *= Math.pow(.03, dt); bus.auto = false; } else bus.sink = Math.max(0, (bus.sink || 0) - dt * 2);
+  busG.position.y = -(bus.sink || 0) * Math.min(2.2, VP.k === 'bus' || VP.k === 'lorry' ? 2.2 : 1.4) + (eF + eB) / 2 + (Math.sin(bus.odo * 1.3) * .014 + Math.sin(bus.odo * .41 + 2) * .01) * sv + Math.sin(bus.joltT) * bus.jolt * Math.min(1, bus.jolt * 12);
   doorPanel.position.z = 2.9 - bus.door * 1.05; doorPanel.position.x = 1.27 + bus.door * .04;
   for (const w of busWheels) { w.w.rotation.x += bus.v / .52 * dt; if (w.front) w.piv.rotation.y = bus.steer; }
+  if (pvMesh) { const ud = pvMesh.userData; for (const w of ud.wheels || []) { w.spin.rotation.x += bus.v * dt / w.r; if (w.front) w.steer.rotation.y = bus.steer; }
+    if (VP.k === 'scooter') pvMesh.rotation.z += (clamp(-bus.v * bus.yaw * .09, -.45, .45) - pvMesh.rotation.z) * Math.min(1, dt * 5); }
   bus.swSpin.rotation.z = -bus.steer * 7;
   bus.needle.rotation.z = THREE.MathUtils.degToRad(225 - 270 * clamp(Math.abs(bus.v) * 3.6 / 80, 0, 1)) - Math.PI / 2;
   bus.tacho.rotation.z = THREE.MathUtils.degToRad(225 - 270 * clamp(.12 + Math.abs(bus.v) / 20 + (keys.KeyW || touch.g ? .12 : 0), 0, 1)) - Math.PI / 2;
@@ -3703,7 +3751,7 @@ function updateBus(dt) {
   bus.ps = pr.s; bus.pd = pr.d;
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function setDoor(o) { if (o && Math.abs(bus.v) > .8) { toast('Stop the bus before opening the doors'); return; } if (!o && bus.doorOpen) bus.indR = 4; bus.doorOpen = o; $('bDoor').classList.toggle('on', o); if (o) bell(); }
+function setDoor(o) { if (o && VP.k !== 'bus') return; if (o && Math.abs(bus.v) > .8) { toast('Stop the bus before opening the doors'); return; } if (!o && bus.doorOpen) bus.indR = 4; bus.doorOpen = o; $('bDoor').classList.toggle('on', o); if (o) bell(); }
 function setDest() {
   const t = bus.rdir > 0 ? [['പാളയം', 66, 52], ['PALAYAM · 12', 34, 108]] : [['കിഴക്കേകോട്ട', 60, 52], ['EAST FORT · 12', 34, 108]];
   const nt = textTex(t, 512, 128, '#111', '#ffb300'); bus.destMat.map = nt; bus.destMat.emissiveMap = nt; bus.destMat.needsUpdate = true;
@@ -3733,13 +3781,13 @@ function updateCamera(dt) {
   const shake = bus.shake > 0 ? (bus.shake -= dt, (Math.random() - .5) * .04) : 0;
   const bp = worldV(bus.x, 0, bus.z);
   if (camMode === 0) {
-    const want = W(0, 6.5, -17), look = W(0, 2, 8);
+    const want = W(0, VP.cam[0], VP.cam[1]), look = W(0, VP.cam[2], VP.cam[3]);
     camPos.lerp(want, 1 - Math.exp(-dt * 3)); camLook.lerp(look, 1 - Math.exp(-dt * 5)); camera.position.copy(camPos); camera.position.y += shake; camera.lookAt(camLook);
   } else if (camMode === 1 || camMode === 2) {
     if (!look.drag) { look.idle += dt; if (look.idle > 1.5) { look.yaw *= Math.pow(.15, dt); look.pitch *= Math.pow(.15, dt); } }
     look.t += dt * Math.abs(bus.v);
     const bob = Math.sin(look.t * 1.7) * .006 * Math.min(1, Math.abs(bus.v) / 5), lean = -bus.steer * Math.abs(bus.v) * .006;
-    const e = camMode === 1 ? bus.eye : new THREE.Vector3(.62, 2.05, -1.6);
+    const e = VP.eye ? new THREE.Vector3(...VP.eye).add(camMode === 2 ? new THREE.Vector3(.5, 0, -.3) : new THREE.Vector3()) : camMode === 1 ? bus.eye : new THREE.Vector3(.62, 2.05, -1.6);
     const yaw = look.yaw + (camMode === 1 ? bus.steer * .45 : 1.15), pit = look.pitch + (camMode === 1 ? -.1 : -.06);
     const ex = e.x + lean, ey = e.y + bob + shake * .4;
     camera.position.copy(W(ex, ey, e.z));
@@ -3885,6 +3933,7 @@ function hornOn(on) {
 function blip(f, d, type = 'sine', vol = .08) { if (!ac || muted) return; const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + d); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d); }
 const bell = () => { blip(1320, .5); setTimeout(() => blip(1320, .5), 180); };
 const thud = () => blip(70, .3, 'triangle', .2);
+const splash = () => { blip(110, .6, 'sawtooth', .12); setTimeout(() => blip(60, 1.2, 'triangle', .18), 120); setTimeout(() => blip(45, 1.6, 'sine', .14), 500); };
 let toastT;
 function toast(t) { } // no pop-up messages over the view: the ride speaks through the dashboard, sounds and the world itself
 
@@ -4100,6 +4149,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyL') toggleLabels();
   if (e.code === 'KeyM') { muted = !muted; if (ac) muted ? ac.suspend() : ac.resume(); toast(muted ? 'Sound off' : 'Sound on'); }
   if (e.code === 'KeyR') repairBus();
+  if (e.code === 'KeyV') setVehicle(VEHS[(VEHS.indexOf(VP) + 1) % VEHS.length].k);
   if (e.code === 'KeyK') setWeather((wxIdx + 1) % 3);
   if (e.code === 'KeyH') hornOn(true);
 });
@@ -4116,6 +4166,7 @@ $('bWx').onclick = () => setWeather((wxIdx + 1) % 3);
 function toggleMenu(open) { const m = $('menu'), o = open ?? !m.classList.contains('open'); m.classList.toggle('open', o); $('bMenu').setAttribute('aria-expanded', o); $('bMenu').textContent = o ? '✕' : '☰'; }
 $('bMenu').onclick = () => toggleMenu(); $('stage').addEventListener('pointerdown', () => toggleMenu(false));
 $('bTilt').onclick = toggleTilt; $('bLbl').onclick = toggleLabels;
+VEHS.forEach(v => { const b = document.createElement('button'); b.textContent = v.ic + ' ' + v.name; b.dataset.k = v.k; b.onclick = () => { audio(); setVehicle(v.k); }; $('vehs').appendChild(b); });
 CAMS.forEach((n, i) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { audio(); setCam(i); }; $('cams').appendChild(b); });
 for (const [id, k] of [['tl', 'l'], ['tr', 'r'], ['tg', 'g'], ['tb', 'b']]) { const el = $(id); el.addEventListener('pointerdown', e => { e.preventDefault(); audio(); touch[k] = 1; el.setPointerCapture(e.pointerId); }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, () => touch[k] = 0); }
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); sizeRT(); });
@@ -4154,6 +4205,7 @@ async function start(saved) {
       if (ef) spawnNear((ef[2] - 76.949) * 111320 * Math.cos(8.4935 * Math.PI / 180), -(ef[1] - 8.4935) * 110574); else spawnNear((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); }
     if (saved && saved.go) { spawnNear(saved.x, saved.z); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; } }
     else if (saved && saved.x !== undefined) { Object.assign(bus, { x: saved.x, z: saved.z, h: saved.h, v: saved.v || 0, fare: saved.fare || 0, rdir: saved.rdir || 1 }); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; rateIdx = saved.clk[2] ?? rateIdx; $('bRate').textContent = RATES[rateIdx][1]; applyClock(true); } if (saved.auto) toggleAuto(); setDest(); }
+    setVehicle(saved?.veh || 'bus');
     camera.position.copy(worldV(bus.x, 40, bus.z - 60)); camPos.copy(camera.position);
     setCam(saved?.cam ?? 0);
     window.claude?.hot?.snapshot?.(() => tripState());
@@ -4173,9 +4225,9 @@ function loop() {
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now;
   windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(5); updateLife(dt); updateTrain(dt); updateSignals(dt); updateSpecials(dt); updateBus(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt);
   if (eng) { // a 5-speed gearbox: revs climb in each gear, drop on the upshift
-    const sp = Math.abs(bus.v), TOP = [0, 3, 6.5, 11, 16.5, 99]; let g = bus.gear || 1; if (sp > TOP[g] && g < 5) { g++; bus.shift = .35; } else if (g > 1 && sp < TOP[g - 1] * .8) g--; bus.gear = g; bus.shift = Math.max(0, (bus.shift || 0) - dt);
-    const lo = TOP[g - 1], hi = Math.min(TOP[g], 25), rev = clamp((sp - lo) / (hi - lo || 1), 0, 1); const thr = keys.KeyW || touch.g || (bus.auto && bus.v > .3 && bus.acc > 0);
-    eng.frequency.value = 34 + rev * 46 + (thr ? 8 : 0) - (bus.shift > 0 ? 14 : 0); engG.gain.value = muted ? 0 : .022 + rev * .012 + (thr ? .006 : 0); }
+    const sp = Math.abs(bus.v), TOP = [0, 3, 6.5, 11, 16.5, 99].map(t => t * VP.vmax / 25); let g = bus.gear || 1; if (sp > TOP[g] && g < 5) { g++; bus.shift = .35; } else if (g > 1 && sp < TOP[g - 1] * .8) g--; bus.gear = g; bus.shift = Math.max(0, (bus.shift || 0) - dt);
+    const lo = TOP[g - 1], hi = Math.min(TOP[g], VP.vmax), rev = clamp((sp - lo) / (hi - lo || 1), 0, 1); const thr = keys.KeyW || touch.g || (bus.auto && bus.v > .3 && bus.acc > 0);
+    eng.frequency.value = 34 + rev * 46 + (thr ? 8 : 0) - (bus.shift > 0 ? 14 : 0); engG.gain.value = muted || bus.sunk ? 0 : .022 + rev * .012 + (thr ? .006 : 0); }
   { const was = bus.pv2 ?? 0; bus.acc = (bus.v - was) / Math.max(dt, 1e-3); if (was > 1.5 && Math.abs(bus.v) < .25) hiss(); bus.pv2 = bus.v; }
   updateNav(dt);
   if ((mmT += dt) > .1) { mmT = 0; drawMinimap(); drawBigMap(); }
