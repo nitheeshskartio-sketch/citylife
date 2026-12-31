@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231f'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20261231g'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1523,7 +1523,22 @@ function buildStreetSigns() {
   for (const [en, ml, x, z, kind] of D.places || []) { if (kind !== 1) continue; // named junctions: a big green board at a corner
     let spot = null; for (let rad = 7; rad <= 22 && !spot; rad += 3) for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, px = x + Math.cos(a) * rad, pz = z + Math.sin(a) * rad;
       if (!onCarriage(px, pz, .4) && !inBuilding(px, pz) && onRoad(px, pz, 2.5, false) && !onDeckRoad(px, pz, 1) && elevAt(px, pz) < .1) { spot = [px, pz, Math.atan2(x - px, z - pz)]; break; } }
-    if (spot) { SIGNS.push({ x: spot[0], y: 3.1, z: spot[1], ry: spot[2], w: 3.8, h: 1.1, en, ml, bg: '#12663f', pole: true, two: true, tall: true }); addObs(spot[0], spot[1], .12); } } }
+    if (spot) { SIGNS.push({ x: spot[0], y: 3.1, z: spot[1], ry: spot[2], w: 3.8, h: 1.1, en, ml, bg: '#12663f', pole: true, two: true, tall: true }); addObs(spot[0], spot[1], .12); } }
+  // every town, village, hamlet and locality of the map: a two-sided name board at the kerb of the nearest proper road, where the place is
+  for (const [en, ml, x, z, kind] of D.places || []) { if (kind === 1) continue;
+    const nk = n => n.toLowerCase().replace(/[^a-z]/g, '').replace(/u$/, ''); // Nedumangad / Nedumangadu are one place
+    if (SIGNS.some(q => nk(q.en) === nk(en) && Math.hypot(q.x - x, q.z - z) < 1500)) continue;
+    let best = null;
+    for (const r of roadsP) { if (r.br || r.cls > 3 || r.w < 4) continue; const b = r.bb; if (b && (x < b[0] - 160 || x > b[2] + 160 || z < b[1] - 160 || z > b[3] + 160)) continue;
+      for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i], c = r.p[i + 1], dx = c[0] - a[0], dz = c[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < 1) continue;
+        const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1), px = a[0] + dx * t, pz = a[1] + dz * t, d = Math.hypot(px - x, pz - z) + r.cls * 25; // prefer the main road through the place
+        if (d < 160 + r.cls * 25 && (!best || d < best.d)) { const L = Math.sqrt(L2); best = { d, r, px, pz, tx: dx / L, tz: dz / L }; } } }
+    if (!best) continue; const { r, tx, tz } = best; let spot = null;
+    for (const along_ of [0, 8, -8, 16, -16, 26, -26]) for (const side of [1, -1]) { if (spot) break; const off = r.w / 2 + 1.1, px = best.px + tx * along_ - tz * off * side, pz = best.pz + tz * along_ + tx * off * side;
+      if (!inBuilding(px, pz) && !onCarriage(px, pz, .4) && !onDeckRoad(px, pz, 1) && elevAt(px, pz) < .1 && !obsAt(px, pz, .6)) spot = [px, pz]; }
+    if (!spot) continue; const big = kind === 3;
+    SIGNS.push({ x: spot[0], y: big ? 3.3 : 2.9, z: spot[1], ry: Math.atan2(tx, tz), w: big ? 4.4 : 3.2, h: big ? 1.3 : .95, en, ml, bg: big ? '#0b4a8f' : '#1d5fa8', pole: true, two: true, tall: true });
+    addObs(spot[0] - tx * (big ? 2 : 1.4), spot[1] - tz * (big ? 2 : 1.4), .12); addObs(spot[0] + tx * (big ? 2 : 1.4), spot[1] + tz * (big ? 2 : 1.4), .12); } }
 const signPoleGeo = new THREE.CylinderGeometry(.06, .06, 1, 8).translate(0, .5, 0), signPoleMat = new THREE.MeshLambertMaterial({ color: 0x6b6f73 });
 function makeSign(q) {
   const ml = q.ml && q.ml !== q.en, tx = canvasTex(512, Math.round(512 * q.h / q.w), (c, w, h) => { c.fillStyle = q.bg; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 5; c.strokeRect(6, 6, w - 12, h - 12);
@@ -3148,7 +3163,7 @@ function posePed(p, moving, sit, rail) {
   const pyaw = moving ? Math.sin(ph) * .16 * a : 0, syaw = -pyaw * .8; // hips swing with the legs, shoulders counter-rotate
   let hipY = .9 * S + bob - (moving ? .015 * a : 0);
   if (sit) hipY = .47;
-  _m.compose(_v.set(p.x, p.y || 0, p.z), _q.setFromEuler(_e.set(0, p.h, 0)), _s.set(1, 1, 1));
+  _m.compose(_v.set(p.x, p.y || 0, p.z), _q.setFromEuler(_e.set(p.fall || 0, p.h, 0, 'YXZ')), _s.set(1, 1, 1));
   const put = (im, idx, x, y, z, rx, rz, sx, sy, sz, ry = 0) => { _l.compose(_v.set(x, y, z), _qq.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz)); im.setMatrixAt(idx, _l.premultiply(_m)); };
   const lean = moving ? .04 + .05 * a : sit ? -.08 : (p.phone ? .06 : 0);
   // pelvis & torso
@@ -3250,6 +3265,9 @@ function updatePeds(dt) {
         p.spot.by = null; riders.splice(riders.indexOf(p), 1); p.inBus = false; p.y = 0; bus.delivered = (bus.delivered || 0) + 1; bus.rating = Math.min(5, bus.rating + .02);
         const [x, z] = L2W(1.9, 2.9); p.x = x; p.z = z; p.h = bus.h + Math.PI / 2; p.h2 = bus.h + (rnd() < .5 ? 0 : Math.PI); p.mode = 'leave'; p.t = 0; continue; } }
       if (p.inBus) { const [x, z] = L2W(p.lx, p.lz); p.x = x; p.z = z; p.h = bus.h + (p.lh || 0); p.y = sit ? .43 : p.lx > 1.15 ? .42 : .83; }
+    } else if (p.mode === 'down') { p.t += dt; // falls in .35 s, lies 3 s, gets up over 1 s
+      p.fall = (p.t < .35 ? p.t / .35 : p.t < 3.35 ? 1 : Math.max(0, 1 - (p.t - 3.35))) * 1.45 * p.fallDir; p.y = Math.abs(p.fall) * .1;
+      if (p.t > 4.4) { p.fall = 0; p.y = 0; p.mode = p.prevMode === 'xing' || p.prevMode === 'walk' || p.prevMode === 'wait' || p.prevMode === 'idle' ? p.prevMode : 'leave'; if (p.mode === 'leave') { p.t = 3; p.h2 = p.h; } }
     } else if (p.mode === 'xing') { moving = stepCrosser(p, dt);
     } else if (p.mode === 'leave') {
       p.t += dt; if (p.t > 2.5) p.h = p.h2; p.x += Math.sin(p.h) * 1.3 * dt; p.z += Math.cos(p.h) * 1.3 * dt; moving = true; if (p.t > 14) p.mode = 'hide';
@@ -3374,7 +3392,7 @@ function addDecal(mat, w, h, x, y, z, ry) {
 }
 function damage(sp, hit) {
   if (riders.length) bus.rating = Math.max(1, bus.rating - Math.min(.5, sp * .04));
-  const amt = hit.k === 'e' ? 0 : Math.min(45, sp * (hit.k === 'v' ? 2.6 : hit.k === 'o' ? OBK[hit.ok] ?? 3 : hit.k === 'w' ? 3.2 : 3.4));
+  const amt = hit.k === 'e' ? 0 : Math.min(45, sp * (hit.k === 'p' ? .9 : hit.k === 'v' ? 2.6 : hit.k === 'o' ? OBK[hit.ok] ?? 3 : hit.k === 'w' ? 3.2 : 3.4));
   bus.dmg = Math.min(100, bus.dmg + amt);
   const { lx, lz } = hit, sz = .5 + Math.min(1.1, sp * .07);
   const y = .7 + rnd() * .9;
@@ -3403,16 +3421,18 @@ function repairBus() {
   if (bus.doorOpen) setDoor(false);
   placeOnNearestRoad();
 }
-function placeOnNearestRoad() { // the bus is put on the nearest proper road (not a lane or a flyover deck), in the left lane, facing the way it was nearly facing
-  let best = null; const hx = Math.sin(bus.h), hz = Math.cos(bus.h);
+function placeOnNearestRoad() { // the bus is put on the nearest clear spot of a proper road (not a lane or a flyover deck), in the left lane, facing the way it was nearly facing
+  let best = null; const cands = []; const hx = Math.sin(bus.h), hz = Math.cos(bus.h);
   for (const pass of [2, 3]) { for (const r of roadsP) { if (r.br || r.cls > pass || r.w < 4.5) continue;
       for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i], b = r.p[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < 1) continue;
         const t = clamp(((bus.x - a[0]) * dx + (bus.z - a[1]) * dz) / L2, .05, .95), px = a[0] + dx * t, pz = a[1] + dz * t, d = Math.hypot(px - bus.x, pz - bus.z);
-        if (best && d >= best.d) continue; if (elevAt(px, pz) > .2) continue;
+        if (d > 220 || elevAt(px, pz) > .2) continue;
         const L = Math.sqrt(L2); let tx = dx / L, tz = dz / L; if (!r.ow && tx * hx + tz * hz < 0) { tx = -tx; tz = -tz; } // one-way roads only the legal way
-        const off = r.ow ? 0 : Math.min(r.w / 4, 2.6), x = px + tz * off, z = pz - tx * off;
-        if (inBuilding(x, z)) continue; best = { d, x, z, h: Math.atan2(tx, tz) }; } }
-    if (best && best.d < 80) break; }
+        const off = r.ow ? 0 : laneBase(r), x = px + tz * off, z = pz - tx * off;
+        if (!inBuilding(x, z)) cands.push({ d, x, z, h: Math.atan2(tx, tz) });
+        for (const k of [-7, 7]) { const t2 = t + k / L; if (t2 > .02 && t2 < .98) { const qx = a[0] + dx * t2 + tz * off, qz = a[1] + dz * t2 - tx * off; cands.push({ d: Math.hypot(qx - bus.x, qz - bus.z), x: qx, z: qz, h: Math.atan2(tx, tz) }); } } } }
+    cands.sort((p, q) => p.d - q.d); for (const c of cands.slice(0, 400)) if (!inBuilding(c.x, c.z) && !busHits(c.x, c.z, c.h) && !pedNear(c.x, c.z, c.h, 1) && !pedNear(c.x, c.z, c.h, 1, -1)) { best = c; break; }
+    if (best && best.d < 80) break; cands.length = 0; }
   if (best) Object.assign(bus, { x: best.x, z: best.z, h: best.h }); else resetBus(clamp(projectD(bus.x, bus.z, bus.rdir).s, 0, RLEN));
   Object.assign(bus, { v: 0, steer: 0, hand: 0, yaw: 0, roll: 0 });
 }
@@ -3422,10 +3442,16 @@ function resetBus(s) {
 }
 function busDoorWorld() { const lx = 1.6, lz = 2.9, c = Math.cos(bus.h), s = Math.sin(bus.h); return [bus.x + lx * c + lz * s, bus.z - lx * s + lz * c]; }
 // people in or just ahead of the bus's footprint (not the ones stepping on/off at the door)
+function sideOut(p, h, x, z, extra) { const c = Math.cos(h), s = Math.sin(h), dx = p.x - x, dz = p.z - z, lx = dx * c - dz * s, sd = lx >= 0 ? 1 : -1, need = 1.6 + extra - Math.abs(lx); p.x += c * sd * need; p.z -= s * sd * need; return sd; }
+function stepAside(p, h, x, z) { sideOut(p, h, x, z, .35); } // a slow bus: the person hops out of the way
+function knockPed(p, sp, h, x, z) { // a fast bus: the person is thrown to the side, lies there a moment, then gets up and goes on
+  if (p.mode === 'police' || p.mode === 'down') return; const sd = sideOut(p, h, x, z, .6 + Math.min(1.5, sp * .12));
+  p.prevMode = p.mode; p.mode = 'down'; p.t = 0; p.fallDir = -1; p.h = h + sd * Math.PI / 2; p.v = 0; p.umb = false; p.phone = false;
+}
 function pedNear(x, z, h, ahead, dir = 1) {
   const c = Math.cos(h), s = Math.sin(h);
   for (const p of peds) {
-    if (p.mode === 'hide' || p.inBus || p.mode === 'board' || p.mode === 'return' || (p.mode === 'leave' && p.t < 4)) continue;
+    if (p.mode === 'hide' || p.inBus || p.mode === 'board' || p.mode === 'return' || p.mode === 'down' || p.mode === 'police' || (p.mode === 'leave' && p.t < 4)) continue;
     const dx = p.x - x, dz = p.z - z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     if (Math.abs(lx) < 1.6 && (dir > 0 ? lz > 1 && lz < 5.9 + ahead : lz < -1 && lz > -5.9 - ahead)) return p;
@@ -3577,10 +3603,14 @@ function updateBus(dt) {
     if (hit && bus.auto) { bus.autoStuck = (bus.autoStuck || 0) + dt; if (bus.autoStuck > 4) { bus.autoStuck = 0; resetBus(clamp(pr.s + 12 * bus.rdir, 0, RLEN)); toast('Autopilot found a clear path'); } } else bus.autoStuck = 0;
     pedWarn -= dt; closeWarn -= dt;
     if (bus.v > 4 && closeWarn < 0) { const ld = leadVehicle(30); if (ld && ld.gap < (bus.v - ld.v) * 1.6 + 2) { closeWarn = 3; toast('Brake! Vehicle ahead'); } }
-    if (!hit && Math.abs(bus.v) > .05 && pedNear(nx, nz, nh, .4, Math.sign(bus.v))) { // never drive through a person: the bus stops dead
-      if (pedWarn < 0 && Math.abs(bus.v) > 1) { pedWarn = 4; toast('Stop! There is a person in front of the bus'); thud(); if (Math.abs(bus.v) > 3) bus.rating = Math.max(1, bus.rating - .3); }
-      bus.v = 0; bus.yaw = 0;
+    const stuckIn = hit && busHits(bus.x, bus.z, bus.h); // already overlapping something (a car pulled into the bus, a bad spawn): let it drive out
+    const pp = !hit || stuckIn ? pedNear(nx, nz, nh, .4, Math.sign(bus.v)) : null;
+    if (pp && Math.abs(bus.v) > .05) { const sp = Math.abs(bus.v);
+      if (sp > 2.2) { knockPed(pp, sp, nh, nx, nz); bus.shake = .15 + Math.min(.3, sp * .03); thud(); damage(sp, { k: 'p', lx: 0, lz: 5.6 * Math.sign(bus.v) }); bus.rating = Math.max(1, bus.rating - .6); bus.v *= .55; }
+      else { stepAside(pp, nh, nx, nz); bus.v *= .6; }
+      bus.x = nx; bus.z = nz; bus.h = nh;
     }
+    else if (stuckIn) { bus.x = nx; bus.z = nz; bus.h = nh; bus.v = clamp(bus.v, -2, 2); }
     else if (hit) { let sp = Math.abs(bus.v);
       if (hit.k === 'v') { const o = hit.veh, ov = o.speed ?? o.v ?? 0; sp = Math.abs(bus.v - ov * Math.cos(wrapA((hit.vh ?? o.h) - bus.h))); o.hitT = 2.5 + Math.min(4, sp * .4); if (o.speed !== undefined) o.speed = 0; } // closing speed; the other vehicle stops too
       const min = hit.k === 'o' && (hit.ok === 'M' || hit.ok === 'A') ? 2 : 1.2;
@@ -3731,7 +3761,7 @@ function buildLabels() {
     const t = canvasTex(512, 96, (c, w, h) => { c.font = '800 46px "Baloo Chettan 2", sans-serif'; const tw = Math.min(w - 10, c.measureText(name).width + 40); c.fillStyle = 'rgba(14,30,22,.85)'; c.beginPath(); c.roundRect((w - tw) / 2, 10, tw, 76, 38); c.fill(); c.fillStyle = '#fff8e6'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, w / 2, 50, w - 40); });
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.scale.set(120, 22.5, 1); sp.position.set(x, 55, z); sp.renderOrder = 10; sp.visible = false; root.add(sp); labels.push(sp);
   }
-  for (const [en, ml, x, z, kind] of D.places || []) { if (kind !== 0 || D.labels.some(l => l[0].toLowerCase() === en.toLowerCase() || Math.hypot(l[1] - x, l[2] - z) < 120)) continue; // neighbourhood names, smaller and lower
+  for (const [en, ml, x, z, kind] of D.places || []) { if (kind === 1 || D.labels.some(l => l[0].toLowerCase() === en.toLowerCase() || Math.hypot(l[1] - x, l[2] - z) < 120)) continue; // neighbourhood names, smaller and lower
     const name = ml || en, t = canvasTex(384, 72, (c, w, h) => { c.font = '800 34px "Baloo Chettan 2", sans-serif'; const tw = Math.min(w - 8, c.measureText(name).width + 30); c.fillStyle = 'rgba(40,30,12,.78)'; c.beginPath(); c.roundRect((w - tw) / 2, 8, tw, 56, 28); c.fill(); c.fillStyle = '#ffe9b0'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, w / 2, 37, w - 24); });
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.scale.set(80, 15, 1); sp.position.set(x, 38, z); sp.renderOrder = 10; sp.visible = false; root.add(sp); labels.push(sp); }
 }

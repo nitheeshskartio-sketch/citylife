@@ -679,7 +679,7 @@ if PL_ELEMS:
         if not nm: continue
         q = e['_q']
         if not inside(q, 20): continue
-        kind = 0 if t.get('place') in ('suburb', 'neighbourhood', 'quarter', 'locality') else 1 if (any(k in nm.lower() for k in ('junction', ' jn', 'jct', 'signal')) or t.get('highway') in ('traffic_signals', 'mini_roundabout') or t.get('junction')) else -1
+        kind = 3 if t.get('place') in ('city', 'town', 'municipality') else 2 if t.get('place') in ('village', 'hamlet', 'isolated_dwelling') else 0 if t.get('place') in ('suburb', 'neighbourhood', 'quarter', 'locality') else 1 if (any(k in nm.lower() for k in ('junction', ' jn', 'jct', 'signal')) or t.get('highway') in ('traffic_signals', 'mini_roundabout') or t.get('junction')) else -1
         if kind < 0 or t.get('highway') == 'bus_stop': continue
         key = nm.lower().replace('jn', 'junction')
         if key in seenp: continue
