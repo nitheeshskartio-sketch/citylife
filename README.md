@@ -49,6 +49,7 @@ pick branch `main` and folder `/ (root)`, and save. After a minute or two the ga
 | K | Weather (clear, cloudy, monsoon) |
 | L | Place labels |
 | M | Sound on / off |
+| G | Map and directions: search a place or tap the map, then follow the blue route and turn arrows |
 | Esc / Tab | Menu (go to any place in the city) |
 
 On a phone, use the on-screen pedals and steering.

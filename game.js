@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231h'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20261231i'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -3902,6 +3902,7 @@ function drawMinimap() {
   c.fillStyle = '#5f7a4a'; c.fillRect(0, 0, W2, W2);
   c.save(); c.scale(W2 / span, W2 / span); c.translate(-bx + span / 2, -bz + span / 2); c.drawImage(mapImg, 0, 0);
   c.fillStyle = '#ffb300'; for (const v of vehicles) { c.fillRect((v.x - x0) * mapK - 1.5, (v.z - z0) * mapK - 1.5, 3, 3); }
+  drawNavOn(c, q => [(q[0] - x0) * mapK, (q[1] - z0) * mapK], 3.5);
   if (nextStopRef) { c.fillStyle = '#ffc400'; c.strokeStyle = '#0d5c3c'; c.lineWidth = 3; c.beginPath(); c.arc((nextStopRef.x - x0) * mapK, (nextStopRef.z - z0) * mapK, 7, 0, Math.PI * 2); c.fill(); c.stroke(); }
   c.restore();
   if (nextStopRef) { const dx = (nextStopRef.x - bus.x) * mapK, dz = (nextStopRef.z - bus.z) * mapK, r = W2 / 2 - 12, k = (span / 2) / Math.max(Math.abs(dx), Math.abs(dz), 1);
@@ -3910,9 +3911,164 @@ function drawMinimap() {
   c.fillStyle = '#fff'; c.font = '700 22px system-ui'; c.fillText('N', 12, 28);
 }
 
+// ---------- map and directions: pick a place (search or tap the map), the best road route is found (one-way streets respected),
+// drawn on the road, the minimap and the big map, with turn arrows and distances like a phone's navigation; it reroutes after a wrong turn ----------
+let nav = null; // { dest, pts, cum, len, man, idx, off }
+const navLine = new THREE.MeshBasicMaterial({ color: 0x2f86ff, side: THREE.DoubleSide, transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+let navMesh = null, navIdx = [];
+function buildNavIndex() { // every name a driver might look for in this area
+  const seen = new Set(), add = (en, ml, x, z, k) => { if (!en || x < bounds[0] || x > bounds[2] || z < bounds[1] || z > bounds[3]) return; const key = en.toLowerCase(); if (seen.has(key)) return; seen.add(key); navIdx.push({ en, ml: ml || '', x, z, k }); };
+  for (const [en, ml, x, z, kind] of D.places || []) add(en, ml, x, z, kind === 1 ? 'Junction' : kind === 3 ? 'Town' : 'Place');
+  for (const [en, x, z] of D.labels || []) add(en, '', x, z, 'Landmark');
+  for (const b of D.buildings || []) if (b[5]) { const f = b[3]; let sx = 0, sz = 0; for (let i = 0; i < f.length; i += 2) { sx += f[i]; sz += f[i + 1]; } add(b[5], b[6], sx / (f.length / 2), sz / (f.length / 2), 'Building'); }
+  for (const [en, ml, kind, x, z] of D.shops || []) add(en, ml, x, z, 'Shop');
+  for (const r of roadsP) if (r.name) { const m = r.p[Math.floor(r.p.length / 2)]; add(r.name, r.ml, m[0], m[1], 'Road'); }
+}
+function nearestLinks(x, z, maxD, n) { // the n nearest distinct links, nearest first
+  const per = new Map();
+  links.forEach((l, i) => { for (let k = 0; k + 1 < l.p.length; k++) { const a = l.p[k], b = l.p[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < .01) continue;
+    const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1), d = Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z);
+    if (d < maxD && (!per.has(i) || d < per.get(i).d)) { const L = Math.sqrt(L2); per.set(i, { i, d, u: l.c[k] + t * L, tx: dx / L, tz: dz / L }); } } });
+  return [...per.values()].sort((a, b) => a.d - b.d).slice(0, n);
+}
+function nearestLink(x, z, maxD = 60) {
+  let best = null;
+  links.forEach((l, i) => { for (let k = 0; k + 1 < l.p.length; k++) { const a = l.p[k], b = l.p[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < .01) continue;
+    const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1), px = a[0] + dx * t, pz = a[1] + dz * t, d = Math.hypot(px - x, pz - z);
+    if (d < maxD && (!best || d < best.d)) { const L = Math.sqrt(L2); best = { i, d, u: l.c[k] + t * L, tx: dx / L, tz: dz / L }; } } });
+  return best;
+}
+function linkSlice(l, dir, u0, u1, out) { // points along a link from u0 to u1 (distances from its start), in the travel direction
+  const P = u => { const [x, z] = along(l.p, l.c, clamp(u, 0, l.len)); return [x, z]; };
+  out.push(P(u0)); if (dir > 0) { for (let k = 1; k < l.p.length - 1; k++) if (l.c[k] > u0 && l.c[k] < u1) out.push(l.p[k]); } else { for (let k = l.p.length - 2; k >= 1; k--) if (l.c[k] < u0 && l.c[k] > u1) out.push(l.p[k]); }
+  out.push(P(u1)); out.joint = out.length - 1;
+}
+function findRoute(dx, dz) { // the nearest road to the destination may be a stub cut off at the area's edge: try the next ones
+  const S = nearestLink(bus.x, bus.z, 80); if (!S) return null;
+  for (const E of nearestLinks(dx, dz, 350, 10)) { const r = routeTo(S, E, dx, dz); if (r) return r; }
+  return null;
+}
+function routeTo(S, E, dx, dz) {
+  const ls = links[S.i], le = links[E.i], hx = Math.sin(bus.h), hz = Math.cos(bus.h), fwd = S.tx * hx + S.tz * hz >= 0;
+  const dist = new Map(), prev = new Map(), heap = [];
+  const push = (j, d, p) => { if (d >= (dist.get(j) ?? 1e18)) return; dist.set(j, d); prev.set(j, p); heap.push([d, j]); let i = heap.length - 1; while (i) { const q = (i - 1) >> 1; if (heap[q][0] <= heap[i][0]) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const a = 2 * i + 1, b = a + 1; let m = i; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  // leaving the start link: ahead if we face along it (or it is one-way), back the other way with a U-turn penalty
+  if (fwd || !ls.ow) push(ls.b, (ls.len - S.u) + (fwd ? 0 : 80), { start: 1, dir: 1 });
+  if (!ls.ow) push(ls.a, S.u + (fwd ? 80 : 0), { start: 1, dir: -1 });
+  let best = null;
+  if (S.i === E.i) { if ((fwd || !ls.ow) && E.u >= S.u) best = { d: E.u - S.u + (fwd ? 0 : 80), direct: 1, dir: 1 }; if (!ls.ow && E.u <= S.u) { const d = S.u - E.u + (fwd ? 80 : 0); if (!best || d < best.d) best = { d, direct: 1, dir: -1 }; } }
+  while (heap.length) { const [d, j] = pop(); if (d > (dist.get(j) ?? 1e18)) continue; if (best && d > best.d) break;
+    if (j === le.a) { const t = d + E.u; if (!best || t < best.d) best = { d: t, j, dir: 1 }; }
+    if (j === le.b && !le.ow) { const t = d + le.len - E.u; if (!best || t < best.d) best = { d: t, j, dir: -1 }; }
+    for (const o of jAdj[j] || []) { const l = links[o.i]; push(o.dir > 0 ? l.b : l.a, d + l.len, { from: j, i: o.i, dir: o.dir }); } }
+  if (!best) return null;
+  const pts = [[bus.x, bus.z]], joints = [];
+  if (best.direct) linkSlice(ls, best.dir, S.u, E.u, pts);
+  else { const chain = []; let j = best.j; for (let g = 0; g < 5000; g++) { const p = prev.get(j); if (!p || p.start) { chain.push({ start: 1, dir: p ? p.dir : 1 }); break; } chain.push(p); j = p.from; } chain.reverse();
+    const st = chain[0]; linkSlice(ls, st.dir, S.u, st.dir > 0 ? ls.len : 0, pts); joints.push(pts.length - 1);
+    for (let k = 1; k < chain.length; k++) { const c = chain[k], l = links[c.i]; linkSlice(l, c.dir, c.dir > 0 ? 0 : l.len, c.dir > 0 ? l.len : 0, pts); joints.push(pts.length - 1); }
+    linkSlice(le, best.dir, best.dir > 0 ? 0 : le.len, E.u, pts); }
+  pts.push([dx, dz]);
+  const clean = [pts[0]]; for (const q of pts) if (Math.hypot(q[0] - clean[clean.length - 1][0], q[1] - clean[clean.length - 1][1]) > .5) clean.push(q);
+  return clean;
+}
+function nameAt(x, z) { let b = null, bd = 16; for (const r of roadsP) { if (!r.name) continue; for (let k = 0; k + 1 < r.p.length; k++) { const d = segD(x, z, r.p[k], r.p[k + 1]); if (d < bd) { bd = d; b = r; } } } return b; }
+function maneuvers(pts, cum) {
+  const at = s => { s = clamp(s, 0, cum[cum.length - 1]); let k = 1; while (k < cum.length - 1 && cum[k] < s) k++; const f = (s - cum[k - 1]) / ((cum[k] - cum[k - 1]) || 1); return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * f, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * f]; };
+  const hd = (s0, s1) => { const a = at(s0), b = at(s1); return Math.atan2(b[0] - a[0], b[1] - a[1]); };
+  const raw = []; for (let k = 1; k < pts.length - 1; k++) { const s = cum[k], dA = wrapA(hd(s, s + 9) - hd(s - 9, s)); if (Math.abs(dA) > .3) raw.push({ s, a: dA }); }
+  const out = []; for (const r of raw) { const last = out[out.length - 1]; if (last && r.s - last.s0 < 30) { last.a = wrapA(hd(last.s0 + 0, r.s + 12) - hd(last.s0 - 12, last.s0)); last.s1 = r.s; } else out.push({ s0: r.s, s1: r.s, a: r.a }); }
+  const L = cum[cum.length - 1], man = [];
+  for (const m of out) { const A = Math.abs(m.a); if (A < .55 || m.s0 < 6) continue; const side = m.a > 0 ? 'left' : 'right';
+    const type = A > 2.5 ? 'uturn' : A > 1.05 ? side : 'slight ' + side; const [x, z] = at(m.s1 + 18), r = nameAt(x, z);
+    man.push({ s: m.s0, type, road: r ? r.name : '', roadMl: r ? r.ml : '' }); }
+  man.push({ s: L, type: 'arrive', road: '' });
+  return man;
+}
+function navTo(x, z, name) {
+  const pts = findRoute(x, z); if (!pts) { $('bmInfo').textContent = 'No road route to there from here'; return false; }
+  const cum = cumul(pts); nav = { dest: { x, z, name: name || 'Dropped pin' }, pts, cum, len: cum[cum.length - 1], man: maneuvers(pts, cum), idx: 0, off: 0, arrived: 0 };
+  drawNavLine(); $('bmInfo').textContent = `${nav.dest.name} · ${fmtDist(nav.len)} · ${Math.max(1, Math.round(nav.len / 7 / 60))} min`; $('nav').hidden = false; updateNav(0, true); return true;
+}
+function clearNav() { nav = null; if (navMesh) { root.remove(navMesh); navMesh.geometry.dispose(); navMesh = null; } $('nav').hidden = true; $('bmInfo').textContent = ''; }
+function drawNavLine() {
+  if (navMesh) { root.remove(navMesh); navMesh.geometry.dispose(); }
+  const p = nav.pts, pos = [], idx = [], w = .9;
+  for (let k = 0; k < p.length; k++) { const a = p[Math.max(0, k - 1)], b = p[Math.min(p.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L * w, nz = (b[0] - a[0]) / L * w, y = elevAt(p[k][0], p[k][1]) + .3;
+    pos.push(p[k][0] + nx, y, p[k][1] + nz, p[k][0] - nx, y, p[k][1] - nz); if (k) { const o = (k - 1) * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  navMesh = new THREE.Mesh(g, navLine); navMesh.renderOrder = 3; navMesh.frustumCulled = false; root.add(navMesh);
+}
+const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : (m > 100 ? Math.round(m / 50) * 50 : Math.max(5, Math.round(m / 10) * 10)) + ' m';
+const ARROW = { left: '⬅', right: '➡', 'slight left': '⬉', 'slight right': '⬈', uturn: '↶', arrive: '⚑', straight: '⬆' };
+let navT = 0;
+function updateNav(dt, force) {
+  if (!nav || (!force && (navT += dt) < .25)) return; navT = 0;
+  const p = nav.pts, c = nav.cum; let bi = nav.idx, bd = 1e9, bs = 0;
+  for (let k = Math.max(0, nav.idx - 6); k < Math.min(p.length - 1, nav.idx + 80); k++) { const a = p[k], b = p[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1, t = clamp(((bus.x - a[0]) * dx + (bus.z - a[1]) * dz) / L2, 0, 1), d = Math.hypot(a[0] + dx * t - bus.x, a[1] + dz * t - bus.z);
+    if (d < bd) { bd = d; bi = k; bs = c[k] + t * Math.sqrt(L2); } }
+  nav.idx = bi; nav.off = bd > 30 ? nav.off + .25 : 0;
+  if (nav.off > 2) { const d = nav.dest; if (!navTo(d.x, d.z, d.name)) clearNav(); return; } // a wrong turn: find a new way
+  const left = nav.len - bs, m = nav.man.find(q => q.s > bs + 3) || nav.man[nav.man.length - 1], toM = Math.max(0, m.s - bs);
+  if (left < 18) { if (!nav.arrived) nav.arrived = performance.now(); $('navA').textContent = '⚑'; $('navD').textContent = 'You have arrived'; $('navT').textContent = nav.dest.name; $('navR').textContent = '';
+    if (performance.now() - nav.arrived > 8000) clearNav(); return; }
+  $('navA').textContent = toM > 600 && m.type !== 'arrive' ? ARROW.straight : ARROW[m.type] || ARROW.straight;
+  $('navD').textContent = fmtDist(toM);
+  const onto = m.road ? (m.roadMl ? ` onto ${m.road} (${m.roadMl})` : ` onto ${m.road}`) : '';
+  $('navT').textContent = m.type === 'arrive' ? nav.dest.name : toM > 600 ? 'Continue straight' + (nameAt(bus.x, bus.z)?.name ? ' on ' + nameAt(bus.x, bus.z).name : '') : m.type === 'uturn' ? 'Make a U-turn' + onto : `Turn ${m.type}` + onto;
+  $('navR').textContent = `${fmtDist(left)} · ${Math.max(1, Math.round(left / 7 / 60))} min to ${nav.dest.name}`;
+}
+function drawNavOn(c, P, lw) { // the route and the destination pin, on the minimap or the big map
+  if (!nav) return; c.save(); c.strokeStyle = '#1a73e8'; c.lineWidth = lw; c.lineCap = c.lineJoin = 'round'; c.beginPath();
+  for (let k = Math.max(0, nav.idx); k < nav.pts.length; k++) { const [x, y] = P(k === nav.idx ? [bus.x, bus.z] : nav.pts[k]); k === nav.idx ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke();
+  const [x, y] = P([nav.dest.x, nav.dest.z]); c.fillStyle = '#e53935'; c.strokeStyle = '#fff'; c.lineWidth = lw * .45; c.beginPath(); c.arc(x, y - lw * 2.2, lw * 1.4, Math.PI * .85, Math.PI * .15); c.lineTo(x, y); c.closePath(); c.fill(); c.stroke(); c.restore();
+}
+// the big map: drag to move, wheel or pinch to zoom, tap a spot or a search result to go there
+const BM = { cx: 0, cz: 0, sc: 1, ptr: new Map(), moved: 0, t0: 0, pinch: 0 };
+function openMap() { const m = $('bigmap'); m.hidden = false; toggleMenu(false); BM.cx = bus.x; BM.cz = bus.z; BM.sc = Math.min(innerWidth, innerHeight) / 900; sizeBM(); drawBigMap(); $('mq').value = ''; listPlaces(''); }
+function closeMap() { $('bigmap').hidden = true; $('mq').blur(); }
+function sizeBM() { const cv = $('bm'), r = devicePixelRatio || 1; cv.width = innerWidth * r; cv.height = innerHeight * r; }
+function drawBigMap() {
+  if ($('bigmap').hidden) return; const cv = $('bm'), c = cv.getContext('2d'), r = devicePixelRatio || 1, W = cv.width, H = cv.height, [x0, z0] = bounds;
+  const P = q => [((q[0] - BM.cx) * BM.sc) * r + W / 2, ((q[1] - BM.cz) * BM.sc) * r + H / 2];
+  c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#5f7a4a'; c.fillRect(0, 0, W, H);
+  c.setTransform(BM.sc / mapK * r, 0, 0, BM.sc / mapK * r, (x0 - BM.cx) * BM.sc * r + W / 2, (z0 - BM.cz) * BM.sc * r + H / 2); c.imageSmoothingEnabled = true; c.drawImage(mapImg, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
+  drawNavOn(c, P, 6 * r);
+  c.font = `700 ${12 * r}px system-ui`; c.textAlign = 'center'; c.lineWidth = 3 * r; c.strokeStyle = 'rgba(0,0,0,.6)'; c.fillStyle = '#fff';
+  for (const q of navIdx) { if (q.k !== 'Place' && q.k !== 'Town' && q.k !== 'Junction' && !(q.k === 'Landmark' && BM.sc > .5)) continue; const [x, y] = P([q.x, q.z]); if (x < 0 || y < 0 || x > W || y > H) continue; c.strokeText(q.en, x, y); c.fillText(q.en, x, y); }
+  const [bx, by] = P([bus.x, bus.z]); c.save(); c.translate(bx, by); c.rotate(-bus.h + Math.PI); c.fillStyle = '#c8102e'; c.strokeStyle = '#fff'; c.lineWidth = 3 * r; c.beginPath(); c.moveTo(0, -14 * r); c.lineTo(9 * r, 10 * r); c.lineTo(-9 * r, 10 * r); c.closePath(); c.fill(); c.stroke(); c.restore();
+}
+function listPlaces(q) {
+  const box = $('mres'); box.textContent = ''; q = q.trim().toLowerCase();
+  const hits = (q ? navIdx.filter(p => p.en.toLowerCase().includes(q) || p.ml.includes(q)) : navIdx.filter(p => p.k === 'Town' || p.k === 'Place' || p.k === 'Landmark'))
+    .map(p => ({ p, d: Math.hypot(p.x - bus.x, p.z - bus.z), pre: q && p.en.toLowerCase().startsWith(q) ? 0 : 1 })).sort((a, b) => a.pre - b.pre || a.d - b.d).slice(0, 8);
+  for (const { p, d } of hits) { const b = document.createElement('button'); b.innerHTML = `<b></b> <span></span>`; b.firstChild.textContent = p.en + (p.ml ? ' · ' + p.ml : ''); b.lastChild.textContent = `${p.k} · ${fmtDist(d)}`;
+    b.onclick = () => { if (navTo(p.x, p.z, p.en)) { BM.cx = (p.x + bus.x) / 2; BM.cz = (p.z + bus.z) / 2; BM.sc = Math.min(2, Math.min(innerWidth, innerHeight) * .7 / Math.max(80, Math.hypot(p.x - bus.x, p.z - bus.z))); } drawBigMap(); }; box.appendChild(b); }
+}
+function initMapUI() {
+  const cv = $('bm');
+  $('bMap').onclick = () => $('bigmap').hidden ? openMap() : closeMap(); $('mapbox').onclick = openMap;
+  $('bmX').onclick = closeMap; $('bmGo').onclick = closeMap; $('bmClr').onclick = () => { clearNav(); drawBigMap(); }; $('navX').onclick = clearNav;
+  $('mq').oninput = e => listPlaces(e.target.value); $('mq').onkeydown = e => { if (e.key === 'Escape') closeMap(); if (e.key === 'Enter') $('mres').firstChild?.click(); e.stopPropagation(); };
+  addEventListener('resize', () => { if (!$('bigmap').hidden) { sizeBM(); drawBigMap(); } });
+  cv.addEventListener('wheel', e => { e.preventDefault(); const k = Math.exp(-e.deltaY * .0015), wx = BM.cx + (e.clientX - innerWidth / 2) / BM.sc, wz = BM.cz + (e.clientY - innerHeight / 2) / BM.sc; BM.sc = clamp(BM.sc * k, .08, 6); BM.cx = wx - (e.clientX - innerWidth / 2) / BM.sc; BM.cz = wz - (e.clientY - innerHeight / 2) / BM.sc; drawBigMap(); }, { passive: false });
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); BM.ptr.set(e.pointerId, [e.clientX, e.clientY]); if (BM.ptr.size === 1) { BM.moved = 0; BM.t0 = performance.now(); } BM.pinch = 0; });
+  cv.addEventListener('pointermove', e => { const o = BM.ptr.get(e.pointerId); if (!o) return; const nw = [e.clientX, e.clientY];
+    if (BM.ptr.size === 1) { BM.cx -= (nw[0] - o[0]) / BM.sc; BM.cz -= (nw[1] - o[1]) / BM.sc; BM.moved += Math.hypot(nw[0] - o[0], nw[1] - o[1]); }
+    else { const [a, b] = [...BM.ptr.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); BM.ptr.set(e.pointerId, nw); const [a2, b2] = [...BM.ptr.values()], d1 = Math.hypot(a2[0] - b2[0], a2[1] - b2[1]); if (d0 > 0) BM.sc = clamp(BM.sc * d1 / d0, .08, 6); BM.moved += 99; }
+    BM.ptr.set(e.pointerId, nw); drawBigMap(); });
+  const up = e => { if (!BM.ptr.has(e.pointerId)) return; const single = BM.ptr.size === 1; BM.ptr.delete(e.pointerId);
+    if (single && BM.moved < 8 && performance.now() - BM.t0 < 500) { const x = BM.cx + (e.clientX - innerWidth / 2) / BM.sc, z = BM.cz + (e.clientY - innerHeight / 2) / BM.sc;
+      let nm = null, nd = 40; for (const q of navIdx) { const d = Math.hypot(q.x - x, q.z - z); if (d < nd) { nd = d; nm = q.en; } } navTo(x, z, nm || 'Dropped pin'); drawBigMap(); } };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+}
+
 // ---------- input ----------
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return; if (e.code === 'Escape' || e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleMenu(); return; } audio(); keys[e.code] = true;
+  if (e.target.tagName === 'INPUT') return; if (!$('bigmap').hidden) { if (e.code === 'Escape' || e.code === 'KeyG') { e.preventDefault(); closeMap(); } return; } // the big map is open: no driving
+  if (e.code === 'KeyG' && !e.repeat) { openMap(); return; }
+  if (e.code === 'Escape' || e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleMenu(); return; } audio(); keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyC') setCam((camMode + 1) % CAMS.length);
@@ -3970,7 +4126,7 @@ async function start(saved) {
     setLoad(`Raising ${D.buildings.length.toLocaleString()} buildings and shops…`, .3); await frame(); buildBuildings(); indexRoadTiles(); buildBridges(); buildRailway();
     setLoad('Building landmarks…', .5); await frame(); buildLandmarks(); buildFamous(); buildStops();
     setLoad('Planting coconut palms…', .6); await frame(); buildGreenery();
-    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildFestivals(); buildBusySpots(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap();
+    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildFestivals(); buildBusySpots(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); initMapUI();
     { setLoad('Checking every road is clear…', .95); await frame(); const dyn = new Set([busG, rainSys, puddles, ...Object.values(pedIM), ...vehicles.map(v => v.mesh), ...specials.map(v => v.mesh)].filter(Boolean)); if (train) for (const k in train) if (train[k]?.isObject3D) dyn.add(train[k]);
       const tSw = performance.now(), sw = sweepRoads(dyn), nSplit = splitStatic(dyn); console.info("road sweep", sw, Math.round(performance.now() - tSw) + " ms", 'split', nSplit, 'tiles', tiles.size); freeGeoArrays(); }
     applyClock(true); sizeRT(); toggleTilt(); toggleTilt(); toggleTilt();
@@ -4002,7 +4158,8 @@ function loop() {
     const lo = TOP[g - 1], hi = Math.min(TOP[g], 16), rev = clamp((sp - lo) / (hi - lo || 1), 0, 1); const thr = keys.KeyW || touch.g || (bus.auto && bus.v > .3 && bus.acc > 0);
     eng.frequency.value = 34 + rev * 46 + (thr ? 8 : 0) - (bus.shift > 0 ? 14 : 0); engG.gain.value = muted ? 0 : .022 + rev * .012 + (thr ? .006 : 0); }
   { const was = bus.pv2 ?? 0; bus.acc = (bus.v - was) / Math.max(dt, 1e-3); if (was > 1.5 && Math.abs(bus.v) < .25) hiss(); bus.pv2 = bus.v; }
-  if ((mmT += dt) > .1) { mmT = 0; drawMinimap(); }
+  updateNav(dt);
+  if ((mmT += dt) > .1) { mmT = 0; drawMinimap(); drawBigMap(); }
   tsPass.enabled = tsPass.uniforms.amount.value > .01;
   composer.render(dt);
 }
