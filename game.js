@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231j'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20261231k'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1526,19 +1526,23 @@ function buildStreetSigns() {
       if (!onCarriage(px, pz, .4) && !inBuilding(px, pz) && onRoad(px, pz, 2.5, false) && !onDeckRoad(px, pz, 1) && elevAt(px, pz) < .1) { spot = [px, pz, Math.atan2(x - px, z - pz)]; break; } }
     if (spot) { SIGNS.push({ x: spot[0], y: 3.1, z: spot[1], ry: spot[2], w: 3.8, h: 1.1, en, ml, bg: '#12663f', pole: true, two: true, tall: true }); addObs(spot[0], spot[1], .12); } }
   // every town, village, hamlet and locality of the map: a two-sided name board at the kerb of the nearest proper road, where the place is
-  for (const [en, ml, x, z, kind] of D.places || []) { if (kind === 1) continue;
+  // landmarks and named public buildings (temples, churches, mosques, schools, colleges, hospitals, offices, stations) get a brown board too
+  const PUB = /temple|kshetr|devi|church|mosque|masjid|juma|school|college|university|hospital|clinic|office|station|bhavan|library|museum|stadium|court|police|post|bank|hall|park|market|sabha|palace|fort|zoo|gallery|institute|centre|center/i;
+  const extra = (D.labels || []).map(([en, x, z]) => [en, '', x, z, 4]);
+  for (const b of D.buildings || []) if (b[5] && PUB.test(b[5])) { const f = b[3]; let sx = 0, sz = 0; for (let i = 0; i < f.length; i += 2) { sx += f[i]; sz += f[i + 1]; } extra.push([b[5], b[6] || '', sx / (f.length / 2), sz / (f.length / 2), 4]); }
+  for (const [en, ml, x, z, kind] of [...(D.places || []), ...extra]) { if (kind === 1) continue;
     const nk = n => n.toLowerCase().replace(/[^a-z]/g, '').replace(/u$/, ''); // Nedumangad / Nedumangadu are one place
-    if (SIGNS.some(q => nk(q.en) === nk(en) && Math.hypot(q.x - x, q.z - z) < 1500)) continue;
+    if (SIGNS.some(q => nk(q.en) === nk(en) && Math.hypot(q.x - x, q.z - z) < (kind === 4 ? 250 : 1500))) continue;
     let best = null;
     for (const r of roadsP) { if (r.br || r.cls > 3 || r.w < 4) continue; const b = r.bb; if (b && (x < b[0] - 160 || x > b[2] + 160 || z < b[1] - 160 || z > b[3] + 160)) continue;
       for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i], c = r.p[i + 1], dx = c[0] - a[0], dz = c[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < 1) continue;
         const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1), px = a[0] + dx * t, pz = a[1] + dz * t, d = Math.hypot(px - x, pz - z) + r.cls * 25; // prefer the main road through the place
-        if (d < 160 + r.cls * 25 && (!best || d < best.d)) { const L = Math.sqrt(L2); best = { d, r, px, pz, tx: dx / L, tz: dz / L }; } } }
+        if (d < (kind === 4 ? 90 : 160) + r.cls * 25 && (!best || d < best.d)) { const L = Math.sqrt(L2); best = { d, r, px, pz, tx: dx / L, tz: dz / L }; } } }
     if (!best) continue; const { r, tx, tz } = best; let spot = null;
     for (const along_ of [0, 8, -8, 16, -16, 26, -26]) for (const side of [1, -1]) { if (spot) break; const off = r.w / 2 + 1.1, px = best.px + tx * along_ - tz * off * side, pz = best.pz + tz * along_ + tx * off * side;
       if (!inBuilding(px, pz) && !onCarriage(px, pz, .4) && !onDeckRoad(px, pz, 1) && elevAt(px, pz) < .1 && !obsAt(px, pz, .6)) spot = [px, pz]; }
-    if (!spot) continue; const big = kind === 3;
-    SIGNS.push({ x: spot[0], y: big ? 3.3 : 2.9, z: spot[1], ry: Math.atan2(tx, tz), w: big ? 4.4 : 3.2, h: big ? 1.3 : .95, en, ml, bg: big ? '#0b4a8f' : '#1d5fa8', pole: true, two: true, tall: true });
+    if (!spot) continue; const big = kind === 3, lm = kind === 4;
+    SIGNS.push({ x: spot[0], y: big ? 3.3 : lm ? 2.5 : 2.9, z: spot[1], ry: Math.atan2(tx, tz), w: big ? 4.4 : lm ? 3.0 : 3.2, h: big ? 1.3 : lm ? .8 : .95, en: en.length > 34 ? en.slice(0, 32) + '…' : en, ml, bg: big ? '#0b4a8f' : lm ? '#6b3a1e' : '#1d5fa8', pole: true, two: true, tall: true });
     addObs(spot[0] - tx * (big ? 2 : 1.4), spot[1] - tz * (big ? 2 : 1.4), .12); addObs(spot[0] + tx * (big ? 2 : 1.4), spot[1] + tz * (big ? 2 : 1.4), .12); } }
 const signPoleGeo = new THREE.CylinderGeometry(.06, .06, 1, 8).translate(0, .5, 0), signPoleMat = new THREE.MeshLambertMaterial({ color: 0x6b6f73 });
 function makeSign(q) {
@@ -3585,7 +3589,7 @@ function updateBus(dt) {
   if (bus.turn > 0 && bus.auto) { /* handled above */ }
   else {
     if (bus.doorOpen) { bus.v *= Math.pow(.01, dt); thr = 0; }
-    if (thr) { if (bus.v < -.2) bus.v += 7 * dt; else bus.v += 2.4 * thr * dt * (1 - bus.v / (17 * (1 - bus.dmg / 160))); }
+    if (thr) { if (bus.v < -.2) bus.v += 7 * dt; else bus.v += 3.4 * thr * dt * (1 - bus.v / (25 * (1 - bus.dmg / 160))); } // tops out near 90 km/h
     if (brk) { if (bus.v > .2) bus.v -= 7 * brk * dt; else if (!bus.auto) bus.v = Math.max(-4, bus.v - 2 * dt); else bus.v = Math.max(0, bus.v - 7 * dt); }
     if (!thr && !brk) bus.v -= Math.sign(bus.v) * Math.min(Math.abs(bus.v), (.35 + Math.abs(bus.v) * .03) * dt);
     // 1. hands on the wheel: keys move the wheel gradually, so a tap gives a small correction and holding gives full lock
@@ -4154,8 +4158,8 @@ function loop() {
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now;
   windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(5); updateLife(dt); updateTrain(dt); updateSignals(dt); updateSpecials(dt); updateBus(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt);
   if (eng) { // a 5-speed gearbox: revs climb in each gear, drop on the upshift
-    const sp = Math.abs(bus.v), TOP = [0, 2.6, 5.2, 8.5, 12, 99]; let g = bus.gear || 1; if (sp > TOP[g] && g < 5) { g++; bus.shift = .35; } else if (g > 1 && sp < TOP[g - 1] * .8) g--; bus.gear = g; bus.shift = Math.max(0, (bus.shift || 0) - dt);
-    const lo = TOP[g - 1], hi = Math.min(TOP[g], 16), rev = clamp((sp - lo) / (hi - lo || 1), 0, 1); const thr = keys.KeyW || touch.g || (bus.auto && bus.v > .3 && bus.acc > 0);
+    const sp = Math.abs(bus.v), TOP = [0, 3, 6.5, 11, 16.5, 99]; let g = bus.gear || 1; if (sp > TOP[g] && g < 5) { g++; bus.shift = .35; } else if (g > 1 && sp < TOP[g - 1] * .8) g--; bus.gear = g; bus.shift = Math.max(0, (bus.shift || 0) - dt);
+    const lo = TOP[g - 1], hi = Math.min(TOP[g], 25), rev = clamp((sp - lo) / (hi - lo || 1), 0, 1); const thr = keys.KeyW || touch.g || (bus.auto && bus.v > .3 && bus.acc > 0);
     eng.frequency.value = 34 + rev * 46 + (thr ? 8 : 0) - (bus.shift > 0 ? 14 : 0); engG.gain.value = muted ? 0 : .022 + rev * .012 + (thr ? .006 : 0); }
   { const was = bus.pv2 ?? 0; bus.acc = (bus.v - was) / Math.max(dt, 1e-3); if (was > 1.5 && Math.abs(bus.v) < .25) hiss(); bus.pv2 = bus.v; }
   updateNav(dt);
