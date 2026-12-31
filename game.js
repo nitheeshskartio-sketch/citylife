@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231g'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20261231h'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1237,6 +1237,7 @@ function buildGreenery() {
   const brM = new THREE.InstancedMesh(brG, new THREE.MeshLambertMaterial({ color: 0x6b6f73 }), Math.max(1, brs.length));
   brs.forEach(([x, z, h], i) => { brM.setMatrixAt(i, m.compose(v.set(x, 0, z), q.setFromEuler(e.set(0, h, 0)), sc.set(1, 1, 1))); if (bi < bulbs.count) bulbs.setMatrixAt(bi++, m.compose(v.set(x + Math.sin(h) * 1.45, 7.22, z + Math.cos(h) * 1.45), q.setFromEuler(e.set(0, h, 0)), sc.set(.7, 1, .5))); });
   bulbs.count = bi; brM.count = brs.length;
+  { const pl = new THREE.InstancedMesh(poolGeo, poolMat, Math.max(1, brs.length)); brs.forEach(([x, z, h], i) => pl.setMatrixAt(i, m.compose(v.set(x + Math.sin(h) * 2.2, .26, z + Math.cos(h) * 2.2), q.identity(), sc.set(17, 1, 17)))); pl.count = brs.length; pl.renderOrder = 2; root.add(pl); }
   poles.forEach(([x, z]) => addObs(x, z, .25));
   pm.castShadow = true; root.add(pm, bulbs, brM);
   if (coils.length) { const cm = new THREE.InstancedMesh(new THREE.TorusGeometry(.32, .035, 4, 10), new THREE.MeshLambertMaterial({ color: 0x1a1a1a }), coils.length);
@@ -1753,6 +1754,7 @@ const vehicles = [];
 // suspension & wheels: nose dives under braking, squats when pulling away, leans out of turns, bobs on the road
 function animVeh(o, mesh, speed, h, dt, kind) {
   const ud = mesh.userData; if (!ud.body) return;
+  if (!ud.beam && kind !== 'cow' && kind !== 'bicycle') { const L = o.len || 4.5, two = kind === 'scooter' ? 1.3 : kind === 'auto' ? 1.8 : 2.3; ud.beam = beamMesh(two, kind === 'scooter' ? 6 : 9, L / 2 + (kind === 'scooter' ? 3 : 4.5)); mesh.add(ud.beam); }
   const acc = (speed - (o.pv ?? speed)) / Math.max(dt, 1e-3); o.pv = speed; o.acc = (o.acc || 0) + (acc - (o.acc || 0)) * Math.min(1, dt * 5);
   const yr = wrapA(h - (o.ph_ ?? h)) / Math.max(dt, 1e-3); o.ph_ = h; o.yr = (o.yr || 0) + (yr - (o.yr || 0)) * Math.min(1, dt * 6);
   const lat = speed * o.yr, soft = kind === 'bus' ? 1.4 : kind === 'auto' ? 1.6 : 1;
@@ -2482,6 +2484,12 @@ function trainHorn() {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.035, t + .15); g.gain.setValueAtTime(.035, t + 1.0); g.gain.linearRampToValueAtTime(0, t + 1.1); g.gain.linearRampToValueAtTime(.035, t + 1.3); g.gain.linearRampToValueAtTime(0, t + 2.5);
 }
 
+const glowTex = canvasTex(128, 128, (c, w, h) => { const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.35, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); });
+const beamTex = canvasTex(64, 128, (c, w, h) => { for (let y = 0; y < h; y++) { const f = y / h, a = Math.pow(1 - f, .8) * Math.min(1, f * 6); const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, h - 1 - y, w, 1); } });
+const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffcf8a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
+const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: 0xfff1cf, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
+const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+function beamMesh(w, len, z0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2).translate(0, .25, z0), beamMat); m.renderOrder = 2; return m; } // in front of a vehicle, on the road
 let adMat = null; const streetLamps = []; const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xfff3d6, emissive: 0xffd9a0, emissiveIntensity: 0 });
 // ---------- Trivandrum streetscape: medians with bollards and twin-arm lights, lane markings, zebra crossings,
 // guard rails, parked two-wheelers, rooftop hoardings and big banyan trees ----------
@@ -2567,7 +2575,7 @@ function scapeTile(t, out, first) { // kerbed medians, edge lines, lane dashes, 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
   const inst = (geo, mat, list, y, sc) => { const im = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)); im.count = list.length; list.forEach((p, k) => im.setMatrixAt(k, m4.compose(new THREE.Vector3(p[0], typeof y === 'function' ? y(p) : y, p[1]), q.setFromEuler(e.set(0, p[2] || 0, 0)), sc ? sc(p) : one))); im.castShadow = true; if (list.length) out.push(im); return im; };
   inst(K.boll, vcMat, bollards, .42);
-  inst(K.pole, K.poleM, lamps, .42); inst(K.head, lampHeadMat, lamps, .42);
+  inst(K.pole, K.poleM, lamps, .42); inst(K.head, lampHeadMat, lamps, .42); { const pl = inst(poolGeo, poolMat, lamps, .26); for (let k = 0; k < lamps.length; k++) pl.setMatrixAt(k, m4.compose(new THREE.Vector3(lamps[k][0], .26, lamps[k][1]), q.identity(), new THREE.Vector3(22, 1, 22))); pl.renderOrder = 2; pl.instanceMatrix.needsUpdate = true; }
   const bim = inst(K.bike, K.bikeM, bikes, 0), BC = [0xc0392b, 0x1f3a93, 0xf2f2f2, 0x111111, 0x7f8c8d, 0xe67e22, 0x16a085, 0xf1c40f];
   bikes.forEach((b, k) => { bim.setColorAt(k, C(pick(BC))); if (first) addObs(b[0], b[1], .45, 'M'); });
 }
@@ -3310,7 +3318,8 @@ function buildBus() {
   for (const [x, z, ww] of [[1.06, 3.7, .3], [-1.06, 3.7, .3], [1.06, -3.4, .42], [-1.06, -3.4, .42]]) {
     const piv = new THREE.Group(); piv.position.set(x, .52, z); const wk = kit(); addWheel(wk, 0, 0, 0, .52, ww, true); const w = assemble(wk); piv.add(w); busG.add(piv); busWheels.push({ piv, w, front: z > 0 });
   }
-  headL = new THREE.SpotLight(0xfff2cc, 0, 5.5, .55, .5, 1.2); // fades out about 55 m ahead (world units are miniature) headL.position.set(0, 1, 5.6); headL.target.position.set(0, -1, 30); busG.add(headL, headL.target);
+  headL = new THREE.SpotLight(0xfff2cc, 0, 5.5, .55, .5, 1.2); headL.position.set(0, 1, 5.6); headL.target.position.set(0, -1, 30); busG.add(headL, headL.target); /* fades out about 55 m ahead (world units are miniature) */
+  busG.add(beamMesh(2.6, 11, 9.5)); // the beam's pool on the road, for the far end the spotlight's falloff doesn't reach
   busG.traverse(o => { if (o.isMesh && o !== busGlass) o.castShadow = true; });
   // start at East Fort, facing north along MG Road
   resetBus(0);
@@ -3826,7 +3835,7 @@ function applyClock(force) {
   sun.color.copy(L.sun); if (lightning <= 0) hemi.intensity = L.hi; hemi.color.copy(L.hs);
   const em = L.em; tIdx = em > .7 ? 2 : em > .15 ? 1 : 0;
   if (bldMat) { bldMat.emissiveIntensity = em * .6; shopMat.emissiveIntensity = em * .55 * (h > 8 && h < 21.5 ? 1 : .25); if (shopMat2) shopMat2.emissiveIntensity = shopMat.emissiveIntensity; bulbMat.emissiveIntensity = em * 2; }
-  headL.intensity = em * 5; lampHeadMat.emissiveIntensity = clamp((em - .15) / .6, 0, 1) * 3.2; if (adMat) adMat.emissiveIntensity = em * .16;
+  headL.intensity = em * 5; lampHeadMat.emissiveIntensity = clamp((em - .15) / .6, 0, 1) * 3.2; poolMat.opacity = clamp((em - .15) / .6, 0, 1) * .7; beamMat.opacity = clamp((em - .1) / .6, 0, 1) * .42; if (adMat) adMat.emissiveIntensity = em * .16;
   scene.environment = ENVS[tIdx]; const ei = 1 - em * .75; for (const [m, b] of envMats) m.envMapIntensity = b * ei;
   headMat.emissiveIntensity = .3 + em * 2.9; tailIdle = .3 + em * .9; bloom.strength = .35 + em * .55;
   // how many vehicles, buses and walkers are out at this hour (Sunday is quieter, fewer buses)
