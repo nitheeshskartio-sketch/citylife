@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231k'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20261231l'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -3906,6 +3906,8 @@ function drawMinimap() {
   c.fillStyle = '#5f7a4a'; c.fillRect(0, 0, W2, W2);
   c.save(); c.scale(W2 / span, W2 / span); c.translate(-bx + span / 2, -bz + span / 2); c.drawImage(mapImg, 0, 0);
   c.fillStyle = '#ffb300'; for (const v of vehicles) { c.fillRect((v.x - x0) * mapK - 1.5, (v.z - z0) * mapK - 1.5, 3, 3); }
+  c.font = '13px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; for (const q of navIdx) if (q.ic && Math.abs(q.x - bus.x) < 280 && Math.abs(q.z - bus.z) < 280) { const x = (q.x - x0) * mapK, y = (q.z - z0) * mapK; c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill(); c.fillText(q.ic, x, y + 1); }
+  c.textAlign = 'start'; c.textBaseline = 'alphabetic';
   drawNavOn(c, q => [(q[0] - x0) * mapK, (q[1] - z0) * mapK], 3.5);
   if (nextStopRef) { c.fillStyle = '#ffc400'; c.strokeStyle = '#0d5c3c'; c.lineWidth = 3; c.beginPath(); c.arc((nextStopRef.x - x0) * mapK, (nextStopRef.z - z0) * mapK, 7, 0, Math.PI * 2); c.fill(); c.stroke(); }
   c.restore();
@@ -3920,61 +3922,70 @@ function drawMinimap() {
 let nav = null; // { dest, pts, cum, len, man, idx, off }
 const navLine = new THREE.MeshBasicMaterial({ color: 0x2f86ff, side: THREE.DoubleSide, transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
 let navMesh = null, navIdx = [];
+// what kind of place a name is, as a map icon
+const ICONS = [[/beach|kadappuram|kadal/i, '🏖', 'Beach'], [/airport|terminal/i, '✈️', 'Airport'], [/railway|rly|train/i, '🚉', 'Railway station'], [/bus (stand|station|depot|terminal)|ksrtc/i, '🚌', 'Bus station'],
+  [/temple|kshetr|ambalam|devi|siva|vishnu|bhagavathi|sree .*nada/i, '🛕', 'Temple'], [/church|cathedral|basilica|chapel|pally(?!.*masjid)/i, '⛪', 'Church'], [/mosque|masjid|juma|dargah/i, '🕌', 'Mosque'],
+  [/hospital|clinic|medical|health/i, '🏥', 'Hospital'], [/university|college|school|vidyalaya|institute|academy/i, '🎓', 'School / college'], [/museum|gallery|planetarium/i, '🏛', 'Museum'],
+  [/zoo/i, '🦒', 'Zoo'], [/stadium|sports|ground/i, '🏟', 'Stadium'], [/palace|fort|kottaram/i, '🏰', 'Palace / fort'], [/mall|plaza|shopping/i, '🛍', 'Mall'], [/market|chantha/i, '🛒', 'Market'],
+  [/park|garden|lake|kayal|akkulam|veli/i, '🌳', 'Park / lake'], [/police/i, '👮', 'Police'], [/secretariat|assembly|office|bhavan|court|collectorate/i, '🏢', 'Office'], [/bank/i, '🏦', 'Bank'], [/post office/i, '✉️', 'Post office'], [/pier|harbour|port/i, '⚓', 'Harbour']];
+const iconOf = en => { for (const [re, ic, k] of ICONS) if (re.test(en)) return [ic, k]; return null; };
 function buildNavIndex() { // every name a driver might look for in this area
-  const seen = new Set(), add = (en, ml, x, z, k) => { if (!en || x < bounds[0] || x > bounds[2] || z < bounds[1] || z > bounds[3]) return; const key = en.toLowerCase(); if (seen.has(key)) return; seen.add(key); navIdx.push({ en, ml: ml || '', x, z, k }); };
+  const seen = new Set(), add = (en, ml, x, z, k, ic) => { if (!en || x < bounds[0] || x > bounds[2] || z < bounds[1] || z > bounds[3]) return; const key = en.toLowerCase(); if (seen.has(key)) return; seen.add(key);
+    const io = ic ? [ic, k] : k === 'Shop' || k === 'Road' ? null : iconOf(en); navIdx.push({ en, ml: ml || '', x, z, k: io && k !== 'Town' && k !== 'Junction' ? io[1] : k, ic: io ? io[0] : '' }); };
+  for (const b of busyXZ()) add(b.n, '', b.x, b.z, b.beach ? 'Beach' : 'Landmark', b.beach ? '🏖' : '');
+  { let k = 0; for (const f of D.sand || []) { const p = V(f); let a = 0, cx = 0, cz = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length], c = q[0] * r[1] - r[0] * q[1]; a += c; cx += (q[0] + r[0]) * c; cz += (q[1] + r[1]) * c; } if (Math.abs(a) < 6000) continue;
+      cx /= 3 * a; cz /= 3 * a; let nm = null, nd = 1500; for (const b of busyXZ()) if (b.beach) { const d = Math.hypot(b.x - cx, b.z - cz); if (d < nd) { nd = d; nm = b.n; } }
+      if (nm && navIdx.some(q => q.en === nm && Math.hypot(q.x - cx, q.z - cz) < 700)) continue; add(nm ? nm + ' (' + ++k + ')' : 'Beach ' + ++k, '', cx, cz, 'Beach', '🏖'); } }
+  if (D.aero) { const f = (D.aero.runway || [])[0]; if (f) { const p = V(Array.isArray(f[1]) ? f[1] : f); if (p.length) { let x = 0, z = 0; p.forEach(q => { x += q[0]; z += q[1]; }); add('Thiruvananthapuram International Airport', 'തിരുവനന്തപുരം അന്താരാഷ്ട്ര വിമാനത്താവളം', x / p.length, z / p.length, 'Airport', '✈️'); } } }
   for (const [en, ml, x, z, kind] of D.places || []) add(en, ml, x, z, kind === 1 ? 'Junction' : kind === 3 ? 'Town' : 'Place');
   for (const [en, x, z] of D.labels || []) add(en, '', x, z, 'Landmark');
   for (const b of D.buildings || []) if (b[5]) { const f = b[3]; let sx = 0, sz = 0; for (let i = 0; i < f.length; i += 2) { sx += f[i]; sz += f[i + 1]; } add(b[5], b[6], sx / (f.length / 2), sz / (f.length / 2), 'Building'); }
   for (const [en, ml, kind, x, z] of D.shops || []) add(en, ml, x, z, 'Shop');
   for (const r of roadsP) if (r.name) { const m = r.p[Math.floor(r.p.length / 2)]; add(r.name, r.ml, m[0], m[1], 'Road'); }
 }
-function nearestLinks(x, z, maxD, n) { // the n nearest distinct links, nearest first
+// the road graph for directions: every road of the area (lanes too), joined where roads share a map node; one-way roads one way only
+let RG = null;
+function roadGraph() {
+  if (RG) return RG;
+  const id = new Map(), X = [], Z = [], adj = [], key = q => Math.round(q[0] * 10) + ',' + Math.round(q[1] * 10);
+  const node = q => { const k = key(q); let i = id.get(k); if (i === undefined) { i = X.length; id.set(k, i); X.push(q[0]); Z.push(q[1]); adj.push([]); } return i; };
+  roadsP.forEach(r => { const f = r.cls === 3 ? 1.4 : r.cls === 2 ? 1.15 : 1; let a = node(r.p[0]); // lanes and service roads cost a little more, as a driver would choose
+    for (let k = 1; k < r.p.length; k++) { const b = node(r.p[k]); if (a !== b) { const w = Math.hypot(X[b] - X[a], Z[b] - Z[a]) * f; adj[a].push(b, w); if (!r.ow) adj[b].push(a, w); } a = b; } });
+  return RG = { X, Z, adj, key, id };
+}
+function roadSegsNear(x, z, maxD, n) { // the n nearest roads (one point on each), nearest first
   const per = new Map();
-  links.forEach((l, i) => { for (let k = 0; k + 1 < l.p.length; k++) { const a = l.p[k], b = l.p[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < .01) continue;
-    const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1), d = Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z);
-    if (d < maxD && (!per.has(i) || d < per.get(i).d)) { const L = Math.sqrt(L2); per.set(i, { i, d, u: l.c[k] + t * L, tx: dx / L, tz: dz / L }); } } });
+  roadsP.forEach((r, ri) => { for (let k = 0; k + 1 < r.p.length; k++) { const a = r.p[k], b = r.p[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < .01) continue;
+    const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1), px = a[0] + dx * t, pz = a[1] + dz * t, d = Math.hypot(px - x, pz - z);
+    if (d < maxD && (!per.has(ri) || d < per.get(ri).d)) { const L = Math.sqrt(L2); per.set(ri, { ri, k, d, px, pz, tx: dx / L, tz: dz / L }); } } });
   return [...per.values()].sort((a, b) => a.d - b.d).slice(0, n);
 }
-function nearestLink(x, z, maxD = 60) {
-  let best = null;
-  links.forEach((l, i) => { for (let k = 0; k + 1 < l.p.length; k++) { const a = l.p[k], b = l.p[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < .01) continue;
-    const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1), px = a[0] + dx * t, pz = a[1] + dz * t, d = Math.hypot(px - x, pz - z);
-    if (d < maxD && (!best || d < best.d)) { const L = Math.sqrt(L2); best = { i, d, u: l.c[k] + t * L, tx: dx / L, tz: dz / L }; } } });
-  return best;
-}
-function linkSlice(l, dir, u0, u1, out) { // points along a link from u0 to u1 (distances from its start), in the travel direction
-  const P = u => { const [x, z] = along(l.p, l.c, clamp(u, 0, l.len)); return [x, z]; };
-  out.push(P(u0)); if (dir > 0) { for (let k = 1; k < l.p.length - 1; k++) if (l.c[k] > u0 && l.c[k] < u1) out.push(l.p[k]); } else { for (let k = l.p.length - 2; k >= 1; k--) if (l.c[k] < u0 && l.c[k] > u1) out.push(l.p[k]); }
-  out.push(P(u1)); out.joint = out.length - 1;
-}
-function findRoute(dx, dz) { // the nearest road to the destination may be a stub cut off at the area's edge: try the next ones
-  const S = nearestLink(bus.x, bus.z, 80); if (!S) return null;
-  for (const E of nearestLinks(dx, dz, 350, 10)) { const r = routeTo(S, E, dx, dz); if (r) return r; }
+function findRoute(dx, dz) { // the nearest road to the destination may be cut off at the area's edge: try the next ones
+  const S = roadSegsNear(bus.x, bus.z, 80, 1)[0]; if (!S) return null;
+  for (const E of roadSegsNear(dx, dz, 400, 8)) { const r = routeTo(S, E); if (r) return r; }
   return null;
 }
-function routeTo(S, E, dx, dz) {
-  const ls = links[S.i], le = links[E.i], hx = Math.sin(bus.h), hz = Math.cos(bus.h), fwd = S.tx * hx + S.tz * hz >= 0;
-  const dist = new Map(), prev = new Map(), heap = [];
-  const push = (j, d, p) => { if (d >= (dist.get(j) ?? 1e18)) return; dist.set(j, d); prev.set(j, p); heap.push([d, j]); let i = heap.length - 1; while (i) { const q = (i - 1) >> 1; if (heap[q][0] <= heap[i][0]) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
-  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const a = 2 * i + 1, b = a + 1; let m = i; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-  // leaving the start link: ahead if we face along it (or it is one-way), back the other way with a U-turn penalty
-  if (fwd || !ls.ow) push(ls.b, (ls.len - S.u) + (fwd ? 0 : 80), { start: 1, dir: 1 });
-  if (!ls.ow) push(ls.a, S.u + (fwd ? 80 : 0), { start: 1, dir: -1 });
-  let best = null;
-  if (S.i === E.i) { if ((fwd || !ls.ow) && E.u >= S.u) best = { d: E.u - S.u + (fwd ? 0 : 80), direct: 1, dir: 1 }; if (!ls.ow && E.u <= S.u) { const d = S.u - E.u + (fwd ? 80 : 0); if (!best || d < best.d) best = { d, direct: 1, dir: -1 }; } }
-  while (heap.length) { const [d, j] = pop(); if (d > (dist.get(j) ?? 1e18)) continue; if (best && d > best.d) break;
-    if (j === le.a) { const t = d + E.u; if (!best || t < best.d) best = { d: t, j, dir: 1 }; }
-    if (j === le.b && !le.ow) { const t = d + le.len - E.u; if (!best || t < best.d) best = { d: t, j, dir: -1 }; }
-    for (const o of jAdj[j] || []) { const l = links[o.i]; push(o.dir > 0 ? l.b : l.a, d + l.len, { from: j, i: o.i, dir: o.dir }); } }
-  if (!best) return null;
-  const pts = [[bus.x, bus.z]], joints = [];
-  if (best.direct) linkSlice(ls, best.dir, S.u, E.u, pts);
-  else { const chain = []; let j = best.j; for (let g = 0; g < 5000; g++) { const p = prev.get(j); if (!p || p.start) { chain.push({ start: 1, dir: p ? p.dir : 1 }); break; } chain.push(p); j = p.from; } chain.reverse();
-    const st = chain[0]; linkSlice(ls, st.dir, S.u, st.dir > 0 ? ls.len : 0, pts); joints.push(pts.length - 1);
-    for (let k = 1; k < chain.length; k++) { const c = chain[k], l = links[c.i]; linkSlice(l, c.dir, c.dir > 0 ? 0 : l.len, c.dir > 0 ? l.len : 0, pts); joints.push(pts.length - 1); }
-    linkSlice(le, best.dir, best.dir > 0 ? 0 : le.len, E.u, pts); }
-  pts.push([dx, dz]);
-  const clean = [pts[0]]; for (const q of pts) if (Math.hypot(q[0] - clean[clean.length - 1][0], q[1] - clean[clean.length - 1][1]) > .5) clean.push(q);
+function routeTo(S, E) {
+  const G = roadGraph(), N = G.X.length, nid = q => G.id.get(G.key(q));
+  const rs = roadsP[S.ri], re = roadsP[E.ri], sa = nid(rs.p[S.k]), sb = nid(rs.p[S.k + 1]), ea = nid(re.p[E.k]), eb = nid(re.p[E.k + 1]);
+  const fwd = S.tx * Math.sin(bus.h) + S.tz * Math.cos(bus.h) >= 0, D_ = (i, x, z) => Math.hypot(G.X[i] - x, G.Z[i] - z);
+  if (S.ri === E.ri && S.k === E.k) { const ahead = (E.px - S.px) * S.tx + (E.pz - S.pz) * S.tz >= 0; if (ahead ? true : !rs.ow) return [[S.px, S.pz], [E.px, E.pz]]; }
+  const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), heap = [];
+  const push = (i, d, p) => { if (d >= dist[i]) return; dist[i] = d; prev[i] = p; heap.push(d, i); let c = heap.length / 2 - 1; while (c) { const q = (c - 1) >> 1; if (heap[q * 2] <= heap[c * 2]) break; for (const o of [0, 1]) { const t = heap[q * 2 + o]; heap[q * 2 + o] = heap[c * 2 + o]; heap[c * 2 + o] = t; } c = q; } };
+  const pop = () => { const d = heap[0], i = heap[1], ld = heap.pop(), li = heap.pop(); if (heap.length) { heap[1] = ld; heap[0] = li; let c = 0; const n = heap.length / 2;
+      for (;;) { const a = 2 * c + 1, b = a + 1; let m = c; if (a < n && heap[a * 2] < heap[m * 2]) m = a; if (b < n && heap[b * 2] < heap[m * 2]) m = b; if (m === c) break; for (const o of [0, 1]) { const t = heap[m * 2 + o]; heap[m * 2 + o] = heap[c * 2 + o]; heap[c * 2 + o] = t; } c = m; } }
+    return [d, i]; };
+  if (sb !== undefined) push(sb, D_(sb, S.px, S.pz) + (fwd ? 0 : 60), -2); // along the road's direction; turning round costs a little
+  if (sa !== undefined && !rs.ow) push(sa, D_(sa, S.px, S.pz) + (fwd ? 60 : 0), -2);
+  let best = Infinity, bestEnd = -1;
+  while (heap.length) { const [d, i] = pop(); if (d > dist[i]) continue; if (d >= best) break;
+    if (i === ea) { const t = d + D_(ea, E.px, E.pz); if (t < best) { best = t; bestEnd = i; } }
+    if (i === eb && !re.ow) { const t = d + D_(eb, E.px, E.pz); if (t < best) { best = t; bestEnd = i; } }
+    const a = G.adj[i]; for (let k = 0; k < a.length; k += 2) push(a[k], d + a[k + 1], i); }
+  if (bestEnd < 0) return null;
+  const chain = []; for (let i = bestEnd; i >= 0; i = prev[i]) chain.push([G.X[i], G.Z[i]]); chain.reverse();
+  const pts = [[S.px, S.pz], ...chain, [E.px, E.pz]], clean = [pts[0]];
+  for (const q of pts) if (Math.hypot(q[0] - clean[clean.length - 1][0], q[1] - clean[clean.length - 1][1]) > .3) clean.push(q);
   return clean;
 }
 function nameAt(x, z) { let b = null, bd = 16; for (const r of roadsP) { if (!r.name) continue; for (let k = 0; k + 1 < r.p.length; k++) { const d = segD(x, z, r.p[k], r.p[k + 1]); if (d < bd) { bd = d; b = r; } } } return b; }
@@ -4040,14 +4051,18 @@ function drawBigMap() {
   c.setTransform(BM.sc / mapK * r, 0, 0, BM.sc / mapK * r, (x0 - BM.cx) * BM.sc * r + W / 2, (z0 - BM.cz) * BM.sc * r + H / 2); c.imageSmoothingEnabled = true; c.drawImage(mapImg, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
   drawNavOn(c, P, 6 * r);
   c.font = `700 ${12 * r}px system-ui`; c.textAlign = 'center'; c.lineWidth = 3 * r; c.strokeStyle = 'rgba(0,0,0,.6)'; c.fillStyle = '#fff';
-  for (const q of navIdx) { if (q.k !== 'Place' && q.k !== 'Town' && q.k !== 'Junction' && !(q.k === 'Landmark' && BM.sc > .5)) continue; const [x, y] = P([q.x, q.z]); if (x < 0 || y < 0 || x > W || y > H) continue; c.strokeText(q.en, x, y); c.fillText(q.en, x, y); }
+  for (const q of navIdx) { const isPlace = q.k === 'Place' || q.k === 'Town' || q.k === 'Junction'; if (!isPlace && !q.ic && !(q.k === 'Landmark' && BM.sc > .5)) continue; if (q.ic && !isPlace && BM.sc < .25 && q.k !== 'Beach' && q.k !== 'Airport' && q.k !== 'Railway station') continue;
+    const [x, y] = P([q.x, q.z]); if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
+    if (q.ic) { c.save(); c.font = `${18 * r}px system-ui`; c.fillStyle = 'rgba(255,255,255,.92)'; c.beginPath(); c.arc(x, y - 10 * r, 13 * r, 0, 7); c.fill(); c.fillStyle = '#000'; c.fillText(q.ic, x, y - 4 * r); c.restore();
+      if (BM.sc > .35 || q.k === 'Beach') { c.strokeText(q.en, x, y + 16 * r); c.fillText(q.en, x, y + 16 * r); } }
+    else { c.strokeText(q.en, x, y); c.fillText(q.en, x, y); } }
   const [bx, by] = P([bus.x, bus.z]); c.save(); c.translate(bx, by); c.rotate(-bus.h + Math.PI); c.fillStyle = '#c8102e'; c.strokeStyle = '#fff'; c.lineWidth = 3 * r; c.beginPath(); c.moveTo(0, -14 * r); c.lineTo(9 * r, 10 * r); c.lineTo(-9 * r, 10 * r); c.closePath(); c.fill(); c.stroke(); c.restore();
 }
 function listPlaces(q) {
   const box = $('mres'); box.textContent = ''; q = q.trim().toLowerCase();
-  const hits = (q ? navIdx.filter(p => p.en.toLowerCase().includes(q) || p.ml.includes(q)) : navIdx.filter(p => p.k === 'Town' || p.k === 'Place' || p.k === 'Landmark'))
+  const hits = (q ? navIdx.filter(p => p.en.toLowerCase().includes(q) || p.ml.includes(q) || p.k.toLowerCase().includes(q)) : navIdx.filter(p => p.ic || p.k === 'Town' || p.k === 'Place'))
     .map(p => ({ p, d: Math.hypot(p.x - bus.x, p.z - bus.z), pre: q && p.en.toLowerCase().startsWith(q) ? 0 : 1 })).sort((a, b) => a.pre - b.pre || a.d - b.d).slice(0, 8);
-  for (const { p, d } of hits) { const b = document.createElement('button'); b.innerHTML = `<b></b> <span></span>`; b.firstChild.textContent = p.en + (p.ml ? ' · ' + p.ml : ''); b.lastChild.textContent = `${p.k} · ${fmtDist(d)}`;
+  for (const { p, d } of hits) { const b = document.createElement('button'); b.innerHTML = `<b></b> <span></span>`; b.firstChild.textContent = (p.ic ? p.ic + ' ' : '') + p.en + (p.ml ? ' · ' + p.ml : ''); b.lastChild.textContent = `${p.k} · ${fmtDist(d)}`;
     b.onclick = () => { if (navTo(p.x, p.z, p.en)) { BM.cx = (p.x + bus.x) / 2; BM.cz = (p.z + bus.z) / 2; BM.sc = Math.min(2, Math.min(innerWidth, innerHeight) * .7 / Math.max(80, Math.hypot(p.x - bus.x, p.z - bus.z))); } drawBigMap(); }; box.appendChild(b); }
 }
 function initMapUI() {
