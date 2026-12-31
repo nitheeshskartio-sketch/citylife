@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231i'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20261231j'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1237,7 +1237,7 @@ function buildGreenery() {
   const brM = new THREE.InstancedMesh(brG, new THREE.MeshLambertMaterial({ color: 0x6b6f73 }), Math.max(1, brs.length));
   brs.forEach(([x, z, h], i) => { brM.setMatrixAt(i, m.compose(v.set(x, 0, z), q.setFromEuler(e.set(0, h, 0)), sc.set(1, 1, 1))); if (bi < bulbs.count) bulbs.setMatrixAt(bi++, m.compose(v.set(x + Math.sin(h) * 1.45, 7.22, z + Math.cos(h) * 1.45), q.setFromEuler(e.set(0, h, 0)), sc.set(.7, 1, .5))); });
   bulbs.count = bi; brM.count = brs.length;
-  { const pl = new THREE.InstancedMesh(poolGeo, poolMat, Math.max(1, brs.length)); brs.forEach(([x, z, h], i) => pl.setMatrixAt(i, m.compose(v.set(x + Math.sin(h) * 2.2, .26, z + Math.cos(h) * 2.2), q.identity(), sc.set(17, 1, 17)))); pl.count = brs.length; pl.renderOrder = 2; root.add(pl); }
+  { const pl = new THREE.InstancedMesh(poolGeo, poolMat, Math.max(1, brs.length)); brs.forEach(([x, z, h], i) => pl.setMatrixAt(i, m.compose(v.set(x + Math.sin(h) * 2.2, .26, z + Math.cos(h) * 2.2), q.identity(), sc.set(22, 1, 22)))); pl.count = brs.length; pl.renderOrder = 2; root.add(pl); }
   poles.forEach(([x, z]) => addObs(x, z, .25));
   pm.castShadow = true; root.add(pm, bulbs, brM);
   if (coils.length) { const cm = new THREE.InstancedMesh(new THREE.TorusGeometry(.32, .035, 4, 10), new THREE.MeshLambertMaterial({ color: 0x1a1a1a }), coils.length);
@@ -1754,7 +1754,7 @@ const vehicles = [];
 // suspension & wheels: nose dives under braking, squats when pulling away, leans out of turns, bobs on the road
 function animVeh(o, mesh, speed, h, dt, kind) {
   const ud = mesh.userData; if (!ud.body) return;
-  if (!ud.beam && kind !== 'cow' && kind !== 'bicycle') { const L = o.len || 4.5, two = kind === 'scooter' ? 1.3 : kind === 'auto' ? 1.8 : 2.3; ud.beam = beamMesh(two, kind === 'scooter' ? 6 : 9, L / 2 + (kind === 'scooter' ? 3 : 4.5)); mesh.add(ud.beam); }
+  if (!ud.beam && kind !== 'cow' && kind !== 'bicycle') { const L = o.len || 4.5, two = kind === 'scooter' ? 1.3 : kind === 'auto' ? 1.8 : 2.3; ud.beam = beamMesh(two * 1.25, kind === 'scooter' ? 9 : 15, L / 2 + (kind === 'scooter' ? 4.5 : 7.5)); mesh.add(ud.beam); }
   const acc = (speed - (o.pv ?? speed)) / Math.max(dt, 1e-3); o.pv = speed; o.acc = (o.acc || 0) + (acc - (o.acc || 0)) * Math.min(1, dt * 5);
   const yr = wrapA(h - (o.ph_ ?? h)) / Math.max(dt, 1e-3); o.ph_ = h; o.yr = (o.yr || 0) + (yr - (o.yr || 0)) * Math.min(1, dt * 6);
   const lat = speed * o.yr, soft = kind === 'bus' ? 1.4 : kind === 'auto' ? 1.6 : 1;
@@ -2486,7 +2486,7 @@ function trainHorn() {
 
 const glowTex = canvasTex(128, 128, (c, w, h) => { const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.35, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); });
 const beamTex = canvasTex(64, 128, (c, w, h) => { for (let y = 0; y < h; y++) { const f = y / h, a = Math.pow(1 - f, .8) * Math.min(1, f * 6); const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, h - 1 - y, w, 1); } });
-const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffcf8a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
+const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffdca6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
 const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: 0xfff1cf, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
 const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 function beamMesh(w, len, z0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2).translate(0, .25, z0), beamMat); m.renderOrder = 2; return m; } // in front of a vehicle, on the road
@@ -2575,7 +2575,7 @@ function scapeTile(t, out, first) { // kerbed medians, edge lines, lane dashes, 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
   const inst = (geo, mat, list, y, sc) => { const im = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)); im.count = list.length; list.forEach((p, k) => im.setMatrixAt(k, m4.compose(new THREE.Vector3(p[0], typeof y === 'function' ? y(p) : y, p[1]), q.setFromEuler(e.set(0, p[2] || 0, 0)), sc ? sc(p) : one))); im.castShadow = true; if (list.length) out.push(im); return im; };
   inst(K.boll, vcMat, bollards, .42);
-  inst(K.pole, K.poleM, lamps, .42); inst(K.head, lampHeadMat, lamps, .42); { const pl = inst(poolGeo, poolMat, lamps, .26); for (let k = 0; k < lamps.length; k++) pl.setMatrixAt(k, m4.compose(new THREE.Vector3(lamps[k][0], .26, lamps[k][1]), q.identity(), new THREE.Vector3(22, 1, 22))); pl.renderOrder = 2; pl.instanceMatrix.needsUpdate = true; }
+  inst(K.pole, K.poleM, lamps, .42); inst(K.head, lampHeadMat, lamps, .42); { const pl = inst(poolGeo, poolMat, lamps, .26); for (let k = 0; k < lamps.length; k++) pl.setMatrixAt(k, m4.compose(new THREE.Vector3(lamps[k][0], .26, lamps[k][1]), q.identity(), new THREE.Vector3(28, 1, 28))); pl.renderOrder = 2; pl.instanceMatrix.needsUpdate = true; }
   const bim = inst(K.bike, K.bikeM, bikes, 0), BC = [0xc0392b, 0x1f3a93, 0xf2f2f2, 0x111111, 0x7f8c8d, 0xe67e22, 0x16a085, 0xf1c40f];
   bikes.forEach((b, k) => { bim.setColorAt(k, C(pick(BC))); if (first) addObs(b[0], b[1], .45, 'M'); });
 }
@@ -3169,11 +3169,11 @@ function posePed(p, moving, sit, rail) {
   const bob = moving ? (Math.abs(Math.cos(ph)) - .5) * .045 * a : 0; // highest over the standing leg, lowest with both feet down
   const sway = moving ? Math.sin(ph) * .028 * a : Math.sin((p.idle || 0) * .9 + i) * .012; // weight shifts onto the standing leg
   const pyaw = moving ? Math.sin(ph) * .16 * a : 0, syaw = -pyaw * .8; // hips swing with the legs, shoulders counter-rotate
-  let hipY = .9 * S + bob - (moving ? .015 * a : 0);
+  let hipY = .9 * S + bob - (moving ? .015 * a : 0) - (p.hurt && moving ? Math.max(0, Math.sin(ph)) * .07 : 0);
   if (sit) hipY = .47;
   _m.compose(_v.set(p.x, p.y || 0, p.z), _q.setFromEuler(_e.set(p.fall || 0, p.h, 0, 'YXZ')), _s.set(1, 1, 1));
   const put = (im, idx, x, y, z, rx, rz, sx, sy, sz, ry = 0) => { _l.compose(_v.set(x, y, z), _qq.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz)); im.setMatrixAt(idx, _l.premultiply(_m)); };
-  const lean = moving ? .04 + .05 * a : sit ? -.08 : (p.phone ? .06 : 0);
+  const lean = (moving ? .04 + .05 * a : sit ? -.08 : (p.phone ? .06 : 0)) + (p.hurt ? .22 : 0); // bent over when hurt
   // pelvis & torso
   put(pedIM.hips, i, sway, hipY, 0, 0, sway * .6, f * S, S, f * S, pyaw);
   put(pedIM.torso, i, sway, hipY, 0, lean, -sway * .5, f * S, S, f * S, syaw);
@@ -3275,12 +3275,12 @@ function updatePeds(dt) {
       if (p.inBus) { const [x, z] = L2W(p.lx, p.lz); p.x = x; p.z = z; p.h = bus.h + (p.lh || 0); p.y = sit ? .43 : p.lx > 1.15 ? .42 : .83; }
     } else if (p.mode === 'down') { p.t += dt; // falls in .35 s, lies 3 s, gets up over 1 s
       p.fall = (p.t < .35 ? p.t / .35 : p.t < 3.35 ? 1 : Math.max(0, 1 - (p.t - 3.35))) * 1.45 * p.fallDir; p.y = Math.abs(p.fall) * .1;
-      if (p.t > 4.4) { p.fall = 0; p.y = 0; p.mode = p.prevMode === 'xing' || p.prevMode === 'walk' || p.prevMode === 'wait' || p.prevMode === 'idle' ? p.prevMode : 'leave'; if (p.mode === 'leave') { p.t = 3; p.h2 = p.h; } }
+      if (p.t > 4.4) { p.fall = 0; p.y = 0; p.mode = 'leave'; p.hurt = true; p.t = 2.6; p.h2 = Math.atan2(p.x - (p.hitX ?? bus.x), p.z - (p.hitZ ?? bus.z)); } // gets up hurt and limps off, away from the road
     } else if (p.mode === 'xing') { moving = stepCrosser(p, dt);
     } else if (p.mode === 'leave') {
-      p.t += dt; if (p.t > 2.5) p.h = p.h2; p.x += Math.sin(p.h) * 1.3 * dt; p.z += Math.cos(p.h) * 1.3 * dt; moving = true; if (p.t > 14) p.mode = 'hide';
+      p.t += dt; if (p.t > 2.5) p.h = p.h2; const lsp = p.hurt ? .5 + Math.abs(Math.sin(p.ph * .5)) * .25 : 1.3; p.v = lsp; p.x += Math.sin(p.h) * lsp * dt; p.z += Math.cos(p.h) * lsp * dt; moving = true; if (p.t > (p.hurt ? 20 : 14)) { p.mode = 'hide'; p.hurt = false; }
     }
-    { const vv = p.mode === 'walk' || p.mode === 'xing' ? Math.max(p.v || 0, p.turnT > 0 ? .5 : 0) : moving ? 1.4 : 0; p.gait = vv; // the stride follows the ground speed, so the feet never slide
+    { const vv = p.mode === 'walk' || p.mode === 'xing' || p.hurt ? Math.max(p.v || 0, p.turnT > 0 ? .5 : 0) : moving ? 1.4 : 0; p.gait = vv; // the stride follows the ground speed, so the feet never slide
       if (moving) p.ph += dt * vv / (1.45 * p.sc) * Math.PI * 2; else p.idle = (p.idle || 0) + dt; }
     posePed(p, moving, sit, rail);
   }
@@ -3318,8 +3318,8 @@ function buildBus() {
   for (const [x, z, ww] of [[1.06, 3.7, .3], [-1.06, 3.7, .3], [1.06, -3.4, .42], [-1.06, -3.4, .42]]) {
     const piv = new THREE.Group(); piv.position.set(x, .52, z); const wk = kit(); addWheel(wk, 0, 0, 0, .52, ww, true); const w = assemble(wk); piv.add(w); busG.add(piv); busWheels.push({ piv, w, front: z > 0 });
   }
-  headL = new THREE.SpotLight(0xfff2cc, 0, 5.5, .55, .5, 1.2); headL.position.set(0, 1, 5.6); headL.target.position.set(0, -1, 30); busG.add(headL, headL.target); /* fades out about 55 m ahead (world units are miniature) */
-  busG.add(beamMesh(2.6, 11, 9.5)); // the beam's pool on the road, for the far end the spotlight's falloff doesn't reach
+  headL = new THREE.SpotLight(0xfff2cc, 0, 9, .62, .45, 1); headL.position.set(0, 1, 5.6); headL.target.position.set(0, -1, 30); busG.add(headL, headL.target); /* fades out about 55 m ahead (world units are miniature) */
+  busG.add(beamMesh(3.6, 26, 17)); // the beam's pool on the road, for the far end the spotlight's falloff doesn't reach
   busG.traverse(o => { if (o.isMesh && o !== busGlass) o.castShadow = true; });
   // start at East Fort, facing north along MG Road
   resetBus(0);
@@ -3455,7 +3455,7 @@ function sideOut(p, h, x, z, extra) { const c = Math.cos(h), s = Math.sin(h), dx
 function stepAside(p, h, x, z) { sideOut(p, h, x, z, .35); } // a slow bus: the person hops out of the way
 function knockPed(p, sp, h, x, z) { // a fast bus: the person is thrown to the side, lies there a moment, then gets up and goes on
   if (p.mode === 'police' || p.mode === 'down') return; const sd = sideOut(p, h, x, z, .6 + Math.min(1.5, sp * .12));
-  p.prevMode = p.mode; p.mode = 'down'; p.t = 0; p.fallDir = -1; p.h = h + sd * Math.PI / 2; p.v = 0; p.umb = false; p.phone = false;
+  p.prevMode = p.mode; p.mode = 'down'; p.t = 0; p.hitX = x; p.hitZ = z; p.fallDir = -1; p.h = h + sd * Math.PI / 2; p.v = 0; p.umb = false; p.phone = false;
 }
 function pedNear(x, z, h, ahead, dir = 1) {
   const c = Math.cos(h), s = Math.sin(h);
@@ -3816,7 +3816,7 @@ const BUSES = [[0, .25], [5, .3], [5.7, .7], [7, 1], [21, 1], [22.5, .45], [24, 
 const WALK = [[0, .06], [5, .1], [6, .35], [7.5, .85], [10, .75], [12, .85], [14, .7], [16.5, .95], [20.5, 1], [21.5, .5], [23, .15], [24, .06]];
 const DEMAND = [[0, .1], [5, .2], [6.5, .7], [7.5, 1.6], [9.5, 1.5], [10.5, .8], [15.5, .9], [16.5, 1.5], [19.5, 1.3], [21, .6], [22.5, .2], [24, .1]];
 const LIGHT = { // light keyframes: night → dawn → day → dusk → night
-  night: { sky: 0x0d1a33, sun: 0x8fa8ff, si: .25, hi: .22, hs: 0x5a6a9a, em: 1 }, dawn: { sky: 0xe9b99a, sun: 0xffb27a, si: 1.3, hi: .7, hs: 0xffd9c4, em: .35 },
+  night: { sky: 0x142544, sun: 0x9fb4ff, si: .5, hi: .62, hs: 0x7f92c4, em: 1 }, dawn: { sky: 0xe9b99a, sun: 0xffb27a, si: 1.3, hi: .8, hs: 0xffd9c4, em: .35 },
   day: { sky: 0xcfe0d4, sun: 0xfff0d0, si: 2.6, hi: 1.3, hs: 0xd9ecff, em: 0 }, dusk: { sky: 0xf2b98a, sun: 0xffa060, si: 1.6, hi: .8, hs: 0xffd2b0, em: .45 } };
 const LKF = [[0, 'night'], [5.2, 'night'], [6.1, 'dawn'], [7.2, 'day'], [17.0, 'day'], [18.2, 'dusk'], [19.2, 'night'], [24, 'night']];
 const LT = { sky: new THREE.Color(), sun: new THREE.Color(), hs: new THREE.Color(), si: 1, hi: 1, em: 0 };
@@ -3835,7 +3835,7 @@ function applyClock(force) {
   sun.color.copy(L.sun); if (lightning <= 0) hemi.intensity = L.hi; hemi.color.copy(L.hs);
   const em = L.em; tIdx = em > .7 ? 2 : em > .15 ? 1 : 0;
   if (bldMat) { bldMat.emissiveIntensity = em * .6; shopMat.emissiveIntensity = em * .55 * (h > 8 && h < 21.5 ? 1 : .25); if (shopMat2) shopMat2.emissiveIntensity = shopMat.emissiveIntensity; bulbMat.emissiveIntensity = em * 2; }
-  headL.intensity = em * 5; lampHeadMat.emissiveIntensity = clamp((em - .15) / .6, 0, 1) * 3.2; poolMat.opacity = clamp((em - .15) / .6, 0, 1) * .7; beamMat.opacity = clamp((em - .1) / .6, 0, 1) * .42; if (adMat) adMat.emissiveIntensity = em * .16;
+  headL.intensity = em * 28; lampHeadMat.emissiveIntensity = clamp((em - .15) / .6, 0, 1) * 3.2; poolMat.opacity = clamp((em - .15) / .6, 0, 1); beamMat.opacity = clamp((em - .1) / .6, 0, 1) * .9; if (adMat) adMat.emissiveIntensity = em * .16;
   scene.environment = ENVS[tIdx]; const ei = 1 - em * .75; for (const [m, b] of envMats) m.envMapIntensity = b * ei;
   headMat.emissiveIntensity = .3 + em * 2.9; tailIdle = .3 + em * .9; bloom.strength = .35 + em * .55;
   // how many vehicles, buses and walkers are out at this hour (Sunday is quieter, fewer buses)
