@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101d'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101e'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -3067,9 +3067,122 @@ function buildBusySpots() {
   addCrowd(crowd, [6, 22]); addCrowd(eve, [[16, 21.5], [6.5, 9]]);
   console.info('busy spots', busyHere.map(s => s.n), { stalls: stalls.length, bikes: parked.length, cars: cars.length, people: crowd.length + eve.length });
 }
+// ---------- every kind of place looks like itself: ambulances and visitors at hospitals, pupils and school vans at opening and closing time,
+// flower stalls, footwear and devotees at temples, buses and passengers at the bus stand, stalls and shoppers at the market ----------
+function themeOf(name, kind, sub) {
+  const n = name || '';
+  if (/fire (and rescue )?station|fire ?force|fire & rescue/i.test(n)) return 'fire';
+  if (/police station/i.test(n)) return 'police';
+  if (/railway station|rly station|railway/i.test(n)) return 'rail';
+  if (/bus (station|stand|terminal|depot)|ksrtc/i.test(n)) return 'busst';
+  if (/market|chantha|chanta/i.test(n)) return 'market';
+  if (/hospital|medical college/i.test(n)) return 'hospital';
+  if (/clinic|health cent|dispensary|\bphc\b/i.test(n)) return 'clinic';
+  if (/college|university|polytechnic|engineering/i.test(n)) return 'college';
+  if (/school|vidyalaya/i.test(n)) return 'school';
+  if (/cinema|theatre|theater|talkies/i.test(n)) return 'cinema';
+  if (kind === 1) return 'temple'; if (kind === 2) return 'church'; if (kind === 3) return 'mosque';
+  return { 1: 'school', 2: 'college', 3: 'hospital', 5: 'hotel', 6: 'office', 8: 'cinema' }[sub] || null;
+}
+const themeVeh = []; let themeVT = 0, themeStats = null, ambTpl = null, polTpl = null, fireTpl = null, themeKit = null;
+function makeFireEngine() {
+  if (!fireTpl) { const k = kit(), W = 2.3, col = 0xc8102e; lorryCab(k, W, col, 3.3);
+    addP(k, col, rbox(W, 1.9, 4.9, 0, 1.75, -.9, col, .1)); k.trim.push(box(W + .02, .14, 4.9, 0, 1.3, -.9, 0xf2f2f2), box(1.1, .3, 6.9, 0, .62, .05, 0x1a1a1a));
+    for (const s of [1, -1]) k.chrome.push(box(.07, .07, 5.6, s * .32, 2.95, -.7, 0)); for (let z = -3.3; z < 2; z += .45) k.chrome.push(box(.64, .05, .05, 0, 2.95, z, 0));
+    for (const s of [1, -1]) { addWheel(k, s * (W / 2 - .15), .5, 2.3, .5, .32); addWheel(k, s * (W / 2 - .15), .5, -2.4, .5, .32); }
+    fireTpl = assemble(k); fireTpl.add(blob(W + .6, 7.6)); lightBar(fireTpl, 2.7, 2.6, 1.4, [0xff1020, 0xff1020, 0xff1020]); }
+  return fireTpl.clone(); }
+function makeThemeKit() { // the small things that make a place: all in local space, facing +z (the road)
+  const sph = (r, x, y, z, c, sy = 1) => part(new THREE.SphereGeometry(r, 6, 4).scale(1, sy, 1), x, y, z, c);
+  const canopy = (col) => [box(2.1, .06, 1.4, 0, 2.15, 0, col, .06), ...[[-1, -.65], [1, -.65], [-1, .65], [1, .65]].map(([x, z]) => cyl(.03, .03, 2.15, x, 1.07, z, 0x555555))];
+  const FL = [0xffc107, 0xff7a00, 0xf5f5f0, 0xd81b60, 0xffc107];
+  const flower = mergeGeometries([box(1.6, .8, .8, 0, .4, 0, 0x7a4b2a), ...[...Array(12)].map((_, k) => sph(.15, (k % 6 - 2.5) * .26, .88, (Math.floor(k / 6) - .5) * .3, FL[k % 5], .6)),
+    ...[...Array(7)].map((_, k) => cyl(.045, .045, .9, (k - 3) * .26, 1.62, .55, FL[k % 5], 0, 0, 0, 5)), ...canopy(0x1f5fa8)]);
+  const VG = [0xd32f2f, 0x4caf50, 0x8e3a59, 0xf2c12e, 0xef6c00, 0x7cb342];
+  const veg = mergeGeometries([box(1.9, .75, .95, 0, .37, 0, 0x8d6e4a), ...[...Array(8)].map((_, k) => sph(.3, (k % 4 - 1.5) * .45, .85, (Math.floor(k / 4) - .5) * .4, VG[k % 6], .45)),
+    box(.5, .4, .4, 1.25, .2, .3, 0x6d4c41), ...canopy(0xe65100)]);
+  const fish = mergeGeometries([box(1.3, .35, .9, 0, .17, 0, 0x5d4037), ...[[-.35, 0], [.35, 0]].map(([x, z]) => cyl(.38, .3, .18, x, .44, z, 0xb0b6ba, 0, 0, 0, 12)),
+    ...[...Array(10)].map((_, k) => box(.26, .05, .07, (k < 5 ? -.35 : .35) + ((k % 5) - 2) * .04, .55, ((k % 5) - 2) * .09, 0x8fa9b8, 0, k, 0)), cyl(.35, .3, .2, .9, .1, .5, 0x2a6fb0, 0, 0, 0, 10), ...canopy(0x2e7d32)]);
+  const FW = [0x1a1a1a, 0x5d4037, 0x8d6e63, 0xc62828, 0x1565c0, 0xf5f5f5, 0x2e7d32];
+  const shoes = mergeGeometries([...Array(18)].map((_, k) => box(.11, .05, .27, ((k * 37) % 14 - 7) * .1, .03 + (k % 3) * .02, ((k * 53) % 9 - 4) * .1, FW[k % 7], 0, k * 1.3, 0)));
+  const hsign = mergeGeometries([box(.1, 2.6, .1, 0, 1.3, 0, 0x7a7a7a), box(.9, .9, .06, 0, 2.5, 0, 0x1f5fa8), box(.12, .6, .07, -.22, 2.5, .01, 0xffffff), box(.12, .6, .07, .22, 2.5, .01, 0xffffff), box(.44, .12, .07, 0, 2.5, .01, 0xffffff)]);
+  const shelter = mergeGeometries([box(9, .12, 3.2, 0, 3.1, 0, 0x9aa3a8, .08), ...[-4.2, -1.4, 1.4, 4.2].map(x => cyl(.1, .1, 3.1, x, 1.55, -1.3, 0x6b6f73)), box(8.4, .1, .5, 0, .5, -1.0, 0x8a6a3a), ...[-3.5, 0, 3.5].map(x => box(.08, .5, .4, x, .25, -1.0, 0x555555))]);
+  return { flower, veg, fish, shoes, hsign, shelter };
+}
+function buildPlaceThemes() {
+  const T = themeKit ||= makeThemeKit(), inst = { flower: [], veg: [], fish: [], shoes: [], hsign: [], shelter: [] }, groups = new Map(), bikeSets = new Map(), vehs = [];
+  const crowd = (when) => { let g = groups.get(when); if (!g) groups.set(when, g = []); return g; };
+  const anchors = [];
+  for (const b of D.buildings) { const kind = b[1], sub = b[4] || 0; let th = themeOf(b[5], kind, sub); if (!th) continue; const p = V(b[3]); if (p.length < 3) continue;
+    let cx = 0, cz = 0; p.forEach(q => { cx += q[0]; cz += q[1]; }); cx /= p.length; cz /= p.length; if (cx < bounds[0] || cx > bounds[2] || cz < bounds[1] || cz > bounds[3]) continue;
+    const A = Math.abs(area(p)), min = { school: 120, college: 200, hospital: 150, office: 250, hotel: 200, cinema: 150 }[th] || 30; if (A < min) { if (th !== 'hospital') continue; th = 'clinic'; }
+    anchors.push({ th, p, cx, cz, A }); }
+  for (const [en, x, z] of D.labels || []) { const th = themeOf(en, 0, 0); if (th) anchors.push({ th, p: null, cx: x, cz: z, A: 400 }); }
+  for (const [en, , x, z] of D.places || []) { const th = themeOf(en, 0, 0); if (th && th !== 'school' && th !== 'college') anchors.push({ th, p: null, cx: x, cz: z, A: 400 }); }
+  const PRI = ['hospital', 'fire', 'police', 'busst', 'rail', 'school', 'market', 'temple', 'mosque', 'church', 'clinic', 'college', 'cinema', 'office', 'hotel'];
+  anchors.sort((a, b) => PRI.indexOf(a.th) - PRI.indexOf(b.th) || b.A - a.A);
+  const CAP = { hospital: 10, clinic: 14, school: 34, college: 12, office: 14, hotel: 10, cinema: 8, police: 8, fire: 3, rail: 3, busst: 5, market: 8, temple: 40, church: 24, mosque: 24 }, cnt = {}, used = [];
+  let nVeh = 0; const VCAP = 64;
+  const park = (mk, x, z, h, r, when) => { if (nVeh >= VCAP || !freeSpot(x, z, .2) || vehs.some(q => Math.hypot(q[0] - x, q[1] - z) < r + q[2])) return false;
+    const g = mk(); g.position.set(x, 0, z); g.rotation.y = h; root.add(g); addObs(x, z, r, 'C'); vehs.push([x, z, r, (mk.name || String(mk).replace(/[^a-zA-Z]/g, '').slice(0, 24))]); nVeh++; themeVeh.push({ g, x, z, when }); return true; };
+  const bikes = (when, x, z, h) => { if (!freeSpot(x, z, .1)) return; let L = bikeSets.get(when); if (!L) bikeSets.set(when, L = []); L.push([x, z, h, pick([0xc0392b, 0x1f3a93, 0xf2f2f2, 0x111111, 0x7f8c8d, 0xe67e22])]); };
+  const ppl = (x, z, r0, r1, n, col, when, lx, lz) => { for (const [px, pz] of scatter(x, z, r0, r1, n, (qx, qz) => freeSpot(qx, qz, .5))) crowd(when).push([px, pz, lx === undefined ? rnd() * 6.28 : Math.atan2(lx - px, lz - pz), typeof col === 'function' ? col() : col]); };
+  const put = (k, x, z, h, r = .9) => { if (!freeSpot(x, z, .3) || inst[k].some(q => Math.hypot(q[0] - x, q[1] - z) < 2.2)) return false; inst[k].push([x, z, h]); if (r) addObs(x, z, r, 'M'); return true; };
+  // when each crowd is out (hours of the game clock; some only on school days, Fridays or Sundays)
+  const W = { day: [6.5, 21.5], night: [[21.5, 24], [0, 6.5]], all: [0, 24], schoolGate: h => !isSunday() && ((h > 8.2 && h < 9.5) || (h > 15.4 && h < 16.6)), schoolIn: h => !isSunday() && h >= 9.5 && h <= 15.4,
+    college: h => !isSunday() && h > 8.5 && h < 17.2, office: h => !isSunday() && h > 9.8 && h < 17.2, temple: [[5, 11], [17, 20.5]], sunday: h => isSunday() && h > 7 && h < 11, friday: h => CLOCK.day === 5 && h > 12.2 && h < 14.2,
+    shows: [[10.6, 11.2], [13.6, 14.2], [17.6, 18.3], [20.6, 21.3]], cineDay: [10, 23.5], market: [[6, 12], [16, 20.5]], station: [4.5, 23.5] };
+  const SAREE = [0xf3ecd6, 0xf8f6ee, 0xd81b60, 0xf39c12, 0x8e44ad, 0xc0392b, 0x16a085], n0 = {};
+  for (const a of anchors) { const th = a.th; if ((cnt[th] || 0) >= CAP[th] || used.some(u => u.th === th && Math.hypot(u.x - a.cx, u.z - a.cz) < (th === 'hospital' || th === 'college' ? 150 : 70))) continue;
+    let fx, fz; if (a.p) { const fr = frontOf(a.p, a.cx, a.cz); if (!fr) continue; fx = fr[0]; fz = fr[1]; } else { const s = roadSegsNear(a.cx, a.cz, 80, 1)[0]; if (!s) continue; fx = s.px; fz = s.pz; }
+    const S = roadSegsNear(fx, fz, 15, 1)[0]; if (!S || roadsP[S.ri].br) continue; const rw = roadsP[S.ri].w, tx = S.tx, tz = S.tz;
+    let nx = -tz, nz = tx; if (nx * (a.cx - S.px) + nz * (a.cz - S.pz) < 0) { nx = -nx; nz = -nz; }
+    const at = (u, o) => [S.px + tx * u + nx * (rw / 2 + o), S.pz + tz * u + nz * (rw / 2 + o)], hR = Math.atan2(tx, tz), hOut = Math.atan2(-nx, -nz), [gx, gz] = at(0, 3);
+    const near = (mk, u, o, h, r, when) => { for (const du of [0, 3, -3, 6, -6, 10, -10, 15, -15, 21, -21]) for (const doff of [0, 2.5, 5.5]) if (park(mk, ...at(u + du, o + doff), h, r, when)) return true; return false; };
+    const lx = a.p ? a.cx : gx + nx * 20, lz = a.p ? a.cz : gz + nz * 20, R = Math.sqrt(a.A / Math.PI);
+    seed = tseed(Math.round(a.cx), Math.round(a.cz), 9191); cnt[th] = (cnt[th] || 0) + 1; used.push({ th, x: a.cx, z: a.cz, gx, gz, h: hOut });
+    if (th === 'hospital' || th === 'clinic') { const big = th === 'hospital';
+      put('hsign', ...at(big ? -4 : -2.5, 1.2), hOut, .2);
+      if (big) { for (let k = 0; k < (a.A > 3000 ? 3 : a.A > 1000 ? 2 : 1); k++) near(() => (ambTpl ||= makeAmbulance().mesh).clone(), 5 + k * 6.4, 1.45, hR, 2.4);
+        for (let k = 0; k < 4; k++) near(makeAuto, -8 - k * 3.2, 1.25, hR + Math.PI, 1.2); }
+      else near(makeAuto, -6, 1.25, hR + Math.PI, 1.2);
+      ppl(gx, gz, .5, big ? 8 : 3.5, big ? 26 : 6, () => pick(CLOTH), W.day, lx, lz);
+      ppl(gx, gz, .5, 5, big ? 5 : 1, () => pick([0xffffff, 0xffffff, 0x9fd3e6]), W.all, lx, lz);
+      if (big) ppl(gx, gz, .5, 4, 6, () => pick(CLOTH), W.night, lx, lz); }
+    else if (th === 'school') { const uni = pick([0x1f3a93, 0x7b1f2b, 0x2e6b3a, 0x5a3d8a, 0x3b6fb6]), col = () => rnd() < .55 ? uni : 0xf4f4f4;
+      ppl(gx, gz, .5, 8, 18 + Math.min(22, a.A / 60), col, W.schoolGate, lx, lz);
+      if (a.p) ppl(a.cx, a.cz, R + 2, R + 14, 12, col, W.schoolIn);
+      for (let k = 0; k < (a.A > 900 ? 3 : 1); k++) near(() => makeHeavy('van', 0), 6 + k * 5.2, 1.5, hR, 1.9, W.schoolGate);
+      for (let k = 0; k < 6; k++) bikes(W.schoolGate, ...at(-5 - k * 1.1, 1.0), hR + 1.3); }
+    else if (th === 'college') { ppl(gx, gz, .5, 9, 18, () => pick(CLOTH), W.college, lx, lz); for (let k = 0; k < 16; k++) bikes(W.college, ...at(-4 - k * 1.05, 1.0), hR + 1.3); }
+    else if (th === 'office') { ppl(gx, gz, .5, 5, 10, () => pick(CLOTH), W.office, lx, lz); park(() => makeCar(0xf4f4f2, 'sedan'), ...at(6, 1.4), hR, 1.8, W.office); for (let k = 0; k < 8; k++) bikes(W.office, ...at(-4 - k * 1.05, 1.0), hR + 1.3); }
+    else if (th === 'hotel') { park(() => makeCar(pick([0xffffff, 0x1f1f1f, 0x9aa3ab]), pick(['sedan', 'suv'])), ...at(5, 1.4), hR, 1.8); ppl(gx, gz, .3, 1.5, 1, 0x7b1f2b, W.all, lx, lz); ppl(gx, gz, 1, 5, 5, () => pick(CLOTH), W.day); }
+    else if (th === 'cinema') { ppl(gx, gz, .5, 9, 40, () => pick(CLOTH), W.shows, lx, lz); for (let k = 0; k < 20; k++) bikes(W.cineDay, ...at(-4 - k * 1.05, 1.0), hR + 1.3); }
+    else if (th === 'police') { near(() => (polTpl ||= makePolice().mesh).clone(), 6, 1.45, hR, 2.2); ppl(gx, gz, .5, 3, 3, 0xb8985a, W.all, gx + tx, gz + tz); ppl(gx, gz, 1, 4, 3, () => pick(CLOTH), W.day, lx, lz); }
+    else if (th === 'fire') { const [x, z] = at(0, 5.5); if (!park(makeFireEngine, x, z, hOut, 2.6)) near(makeFireEngine, 6, 1.6, hR, 2.6); ppl(gx, gz, .5, 4, 3, 0x2b3a55, W.all); }
+    else if (th === 'rail' || th === 'busst') { const bus = th === 'busst';
+      if (bus) { for (let k = 0; k < 4; k++) near(() => makeBus(BUSLIV[k % 2 ? 0 : Math.floor(rnd() * BUSLIV.length)]), 9 + k * 12.5, 2.0, hR, 3.4); put('shelter', ...at(-6, 3.2), hOut, 0); }
+      for (let k = 0; k < (bus ? 4 : 8); k++) near(makeAuto, -12 - k * 3.2, 1.25, hR + Math.PI, 1.2);
+      ppl(gx, gz, .5, 10, bus ? 40 : 46, () => pick(CLOTH), W.station, lx, lz); ppl(gx, gz, .5, 8, 10, () => pick(CLOTH), W.night);
+      for (let k = 0; k < 14; k++) bikes(W.all, ...at(-3 - k * 1.05, 1.0), hR + 1.3); }
+    else if (th === 'market') { let ns = 0; for (let u = -14; u <= 14 && ns < 9; u += 3.2) { const [x, z] = at(u, 2.3); if (put(rnd() < .3 ? 'fish' : 'veg', x, z, hOut)) { ns++; if (freeSpot(x + nx * 1.4, z + nz * 1.4, .3)) crowd(W.market).push([x + nx * 1.4, z + nz * 1.4, hOut, pick(SAREE)]); } }
+      ppl(...at(0, 3.5), .5, 12, 40, () => pick(CLOTH), W.market); for (let k = 0; k < 10; k++) bikes(W.day, ...at(-16 - k * 1.05, 1.0), hR + 1.3); }
+    else if (th === 'temple' || th === 'mosque' || th === 'church') {
+      if (th !== 'church') { const sx = gx + (lx - gx) * .25, sz = gz + (lz - gz) * .25; if (!inBuilding(sx, sz) && !onRoad(sx, sz, .3, false)) inst.shoes.push([sx, sz, hOut]); }
+      if (th === 'temple') { put('flower', ...at(-4.2, 2.3), hOut); if (a.A > 150) put('flower', ...at(4.2, 2.3), hOut);
+        const qn = 8 + Math.min(10, Math.floor(a.A / 40)); for (let k = 0; k < qn; k++) { const t = .15 + k / qn * .6, x = gx + (lx - gx) * t + tx * (k % 2) * .35, z = gz + (lz - gz) * t + tz * (k % 2) * .35; if (freeSpot(x, z, .3)) crowd(W.temple).push([x, z, Math.atan2(lx - gx, lz - gz), pick(SAREE)]); } }
+      if (th === 'mosque') ppl(gx, gz, .5, 9, 30, () => rnd() < .8 ? 0xf8f6ee : pick([0x2c3e50, 0x7fb3d5]), W.friday, lx, lz);
+      if (th === 'church') ppl(gx, gz, .5, 9, 30, () => pick(SAREE.concat(CLOTH)), W.sunday, lx, lz); } }
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  for (const k in inst) { const L = inst[k]; if (!L.length) continue; const im = new THREE.InstancedMesh(T[k], vcMat, L.length); L.forEach(([x, z, h], i) => im.setMatrixAt(i, m.compose(v.set(x, 0, z), q.setFromEuler(e.set(0, h, 0)), one))); im.castShadow = k !== 'shoes'; im.userData.keep = true; root.add(im); }
+  for (const [when, L] of bikeSets) { const K = scapeKit ||= makeScapeKit(), im = new THREE.InstancedMesh(K.bike, K.bikeM, L.length); L.forEach(([x, z, h, c], i) => { im.setMatrixAt(i, m.compose(v.set(x, 0, z), q.setFromEuler(e.set(0, h, 0)), one)); im.setColorAt(i, C(c)); }); im.castShadow = true; im.userData.keep = true; root.add(im); crowdSets.push({ im, when }); }
+  for (const [when, L] of groups) addCrowd(L, when);
+  themeStats = { cnt, used, vehicles: nVeh, vehs }; console.info('place themes', cnt, { vehicles: nVeh, people: [...groups.values()].reduce((s, L) => s + L.length, 0) });
+}
 function updateFest(dt) {
-  crowdT.value += dt; const h = hourNow(); const on = w => Array.isArray(w[0]) ? w.some(([a, b]) => h >= a && h < b) : h >= w[0] && h < w[1];
+  crowdT.value += dt; const h = hourNow(); const on = w => typeof w === 'function' ? w(h) : Array.isArray(w[0]) ? w.some(([a, b]) => h >= a && h < b) : h >= w[0] && h < w[1];
   for (const c of crowdSets) c.im.visible = on(c.when);
+  if ((themeVT -= dt) < 0) { themeVT = .5; for (const t of themeVeh) t.g.visible = Math.abs(t.x - bus.x) < 350 && Math.abs(t.z - bus.z) < 350 && (!t.when || on(t.when)); } // parked vehicles at the places: only those near you are drawn
   const night = h < 6.3 || h > 18.2; if (festPts) { festPts.material.color.setScalar(night ? 1.15 : .8); festPts.material.size = (night ? .32 : .24) * S; /* points are not scaled with the miniature root */ } if (festStars) festStars.material.emissiveIntensity = night ? 1.6 : .2;
 }
 // street dogs napping on the footpaths and at the road edge (the bus steers round them), and cows ambling along the roadside
@@ -4177,11 +4290,13 @@ let nav = null; // { dest, pts, cum, len, man, idx, off }
 const navLine = new THREE.MeshBasicMaterial({ color: 0x2f86ff, side: THREE.DoubleSide, transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
 let navMesh = null, navIdx = [], CITY = null; // CITY: the places and main roads of the whole city (regions/city.json)
 // what kind of place a name is, as a map icon
-const ICONS = [[/beach|kadappuram|kadal/i, '🏖', 'Beach'], [/airport|terminal/i, '✈️', 'Airport'], [/railway|rly|train/i, '🚉', 'Railway station'], [/bus (stand|station|depot|terminal)|ksrtc/i, '🚌', 'Bus station'],
+const ICONS = [[/fire (and rescue )?station|fire ?force/i, '🚒', 'Fire station'], [/police/i, '👮', 'Police'], [/beach|kadappuram|kadal/i, '🏖', 'Beach'], [/airport|terminal/i, '✈️', 'Airport'], [/railway|rly|train/i, '🚉', 'Railway station'], [/bus (stand|station|depot|terminal)|ksrtc/i, '🚌', 'Bus station'],
   [/temple|kshetr|ambalam|devi|siva|vishnu|bhagavathi|sree .*nada/i, '🛕', 'Temple'], [/church|cathedral|basilica|chapel|pally(?!.*masjid)/i, '⛪', 'Church'], [/mosque|masjid|juma|dargah/i, '🕌', 'Mosque'],
-  [/hospital|clinic|medical|health/i, '🏥', 'Hospital'], [/university|college|school|vidyalaya|institute|academy/i, '🎓', 'School / college'], [/museum|gallery|planetarium/i, '🏛', 'Museum'],
+  [/hospital|clinic|medical|health|dispensary/i, '🏥', 'Hospital'], [/university|college|institute|academy|polytechnic/i, '🎓', 'College'], [/school|vidyalaya/i, '🏫', 'School'], [/cinema|theatre|theater|talkies/i, '🎬', 'Cinema'], [/hotel|resort|residency/i, '🏨', 'Hotel'], [/library/i, '📚', 'Library'], [/petrol|fuel|filling station/i, '⛽', 'Fuel'], [/museum|gallery|planetarium/i, '🏛', 'Museum'],
   [/zoo/i, '🦒', 'Zoo'], [/stadium|sports|ground/i, '🏟', 'Stadium'], [/palace|fort|kottaram/i, '🏰', 'Palace / fort'], [/mall|plaza|shopping/i, '🛍', 'Mall'], [/market|chantha/i, '🛒', 'Market'],
-  [/park|garden|lake|kayal|akkulam|veli/i, '🌳', 'Park / lake'], [/police/i, '👮', 'Police'], [/secretariat|assembly|office|bhavan|court|collectorate/i, '🏢', 'Office'], [/bank/i, '🏦', 'Bank'], [/post office/i, '✉️', 'Post office'], [/pier|harbour|port/i, '⚓', 'Harbour']];
+  [/park|garden|lake|kayal|akkulam|veli/i, '🌳', 'Park / lake'], [/secretariat|assembly|office|bhavan|court|collectorate/i, '🏢', 'Office'], [/bank/i, '🏦', 'Bank'], [/post office/i, '✉️', 'Post office'], [/pier|harbour|port/i, '⚓', 'Harbour']];
+const SUBICON = { 1: ['🏫', 'School'], 2: ['🎓', 'College'], 3: ['🏥', 'Hospital'], 5: ['🏨', 'Hotel'], 6: ['🏢', 'Office'], 7: ['🏟', 'Stadium'], 8: ['🎬', 'Cinema'] }, KINDICON = { 1: ['🛕', 'Temple'], 2: ['⛪', 'Church'], 3: ['🕌', 'Mosque'] };
+const RING = { Hospital: '#e53935', Temple: '#ff9800', Church: '#90caf9', Mosque: '#43a047', School: '#42a5f5', College: '#5c6bc0', Police: '#1e3a8a', 'Fire station': '#d32f2f', Beach: '#26c6da', 'Bus station': '#f5b800', 'Railway station': '#f5b800', Airport: '#f5b800', Market: '#8d6e63', Cinema: '#ab47bc', Hotel: '#ec407a', 'Park / lake': '#66bb6a', Museum: '#bcaaa4', Office: '#90a4ae' };
 const iconOf = en => { for (const [re, ic, k] of ICONS) if (re.test(en)) return [ic, k]; return null; };
 function addCityPlaces() { // the rest of the city: places beyond this area, for search, teleport and directions
   if (!CITY) return; const KIND = ['Place', 'Junction', 'Place', 'Town', 'Landmark'], key = q => q.en.toLowerCase().replace(/[^a-z]/g, '');
@@ -4198,7 +4313,7 @@ function buildNavIndex() { // every name a driver might look for in this area
   if (D.aero) { const f = (D.aero.runway || [])[0]; if (f) { const p = V(Array.isArray(f[1]) ? f[1] : f); if (p.length) { let x = 0, z = 0; p.forEach(q => { x += q[0]; z += q[1]; }); add('Thiruvananthapuram International Airport', 'തിരുവനന്തപുരം അന്താരാഷ്ട്ര വിമാനത്താവളം', x / p.length, z / p.length, 'Airport', '✈️'); } } }
   for (const [en, ml, x, z, kind] of D.places || []) add(en, ml, x, z, kind === 1 ? 'Junction' : kind === 3 ? 'Town' : 'Place');
   for (const [en, x, z] of D.labels || []) add(en, '', x, z, 'Landmark');
-  for (const b of D.buildings || []) if (b[5]) { const f = b[3]; let sx = 0, sz = 0; for (let i = 0; i < f.length; i += 2) { sx += f[i]; sz += f[i + 1]; } add(b[5], b[6], sx / (f.length / 2), sz / (f.length / 2), 'Building'); }
+  for (const b of D.buildings || []) if (b[5]) { const f = b[3]; let sx = 0, sz = 0; for (let i = 0; i < f.length; i += 2) { sx += f[i]; sz += f[i + 1]; } const io = iconOf(b[5]) || SUBICON[b[4]] || KINDICON[b[1]]; add(b[5], b[6], sx / (f.length / 2), sz / (f.length / 2), io ? io[1] : 'Building', io ? io[0] : ''); }
   for (const [en, ml, kind, x, z] of D.shops || []) add(en, ml, x, z, 'Shop');
   for (const r of roadsP) if (r.name) { const m = r.p[Math.floor(r.p.length / 2)]; add(r.name, r.ml, m[0], m[1], 'Road'); }
 }
@@ -4352,7 +4467,7 @@ function drawBigMap() {
   for (const { q } of cand) { const [x, y] = P([q.x, q.z]); if (x < -60 || y < -30 || x > W + 60 || y > H + 30) continue;
     const town = q.k === 'Town', fs = (town ? 15 : q.k === 'Place' ? 12.5 : 11.5) * r, label = town ? q.en.toUpperCase() : q.en; c.font = `${town ? 900 : 700} ${fs}px system-ui`;
     const tw = c.measureText(label).width, ic = q.ic ? 11 * r : 0, ly = ic ? y + ic + fs * .7 : y;
-    if (ic) { if (!free(x - ic, y - ic, x + ic, y + ic)) continue; c.fillStyle = 'rgba(8,14,16,.85)'; c.beginPath(); c.arc(x, y, ic, 0, 7); c.fill(); c.strokeStyle = '#f5b800'; c.lineWidth = 1.5 * r; c.stroke(); c.font = `${13 * r}px system-ui`; c.fillStyle = '#fff'; c.fillText(q.ic, x, y + r); c.font = `700 ${fs}px system-ui`; }
+    if (ic) { if (!free(x - ic, y - ic, x + ic, y + ic)) continue; c.fillStyle = 'rgba(8,14,16,.85)'; c.beginPath(); c.arc(x, y, ic, 0, 7); c.fill(); c.strokeStyle = RING[q.k] || '#f5b800'; c.lineWidth = 2 * r; c.stroke(); c.font = `${13 * r}px system-ui`; c.fillStyle = '#fff'; c.fillText(q.ic, x, y + r); c.font = `700 ${fs}px system-ui`; }
     if (!free(x - tw / 2 - 3 * r, ly - fs * .6, x + tw / 2 + 3 * r, ly + fs * .6)) continue;
     c.lineWidth = 3.5 * r; c.strokeStyle = 'rgba(0,0,0,.75)'; c.fillStyle = town ? '#f5b800' : '#fff'; c.strokeText(label, x, ly); c.fillText(label, x, ly); }
   c.textBaseline = 'alphabetic';
@@ -4479,7 +4594,7 @@ async function start(saved) {
     setLoad(`Raising ${D.buildings.length.toLocaleString()} buildings and shops…`, .3); await frame(); buildBuildings(); indexRoadTiles(); buildBridges(); buildRailway();
     setLoad('Building landmarks…', .5); await frame(); buildLandmarks(); buildFamous(); buildStops();
     setLoad('Planting coconut palms…', .6); await frame(); buildGreenery();
-    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildFestivals(); buildBusySpots(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); addCityPlaces(); initMapUI(); if (saved?.nav) navTo(...saved.nav);
+    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildFestivals(); buildBusySpots(); buildPlaceThemes(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); addCityPlaces(); initMapUI(); if (saved?.nav) navTo(...saved.nav);
     { setLoad('Checking every road is clear…', .95); await frame(); const dyn = new Set([busG, rainSys, puddles, ...Object.values(pedIM), ...vehicles.map(v => v.mesh), ...specials.map(v => v.mesh)].filter(Boolean)); if (train) for (const k in train) if (train[k]?.isObject3D) dyn.add(train[k]);
       const tSw = performance.now(), sw = sweepRoads(dyn), nSplit = splitStatic(dyn); console.info("road sweep", sw, Math.round(performance.now() - tSw) + " ms", 'split', nSplit, 'tiles', tiles.size); freeGeoArrays(); }
     applyClock(true); sizeRT(); toggleTilt(); toggleTilt(); toggleTilt();
