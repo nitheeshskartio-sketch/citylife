@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101u'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101v'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1908,6 +1908,35 @@ function makeCarModel(col, type) {
   const g0 = P.glass[0]; k.trim.push(box(.48, .012, .02, -.2, g0[1] + .03, g0[0] + .02, 0x0a0a0a, 0, .15), box(.44, .012, .02, .24, g0[1] + .03, g0[0] + .02, 0x0a0a0a, 0, .1)); // wipers
   const g = assemble(k); g.add(blob(W + .6, P.f - P.r + .8)); return g;
 }
+// ---------- curved panels shared by the auto and bus models ----------
+const flipG = (g) => { if (g.index) g = g.toNonIndexed(); for (const nm of Object.keys(g.attributes)) { const at = g.attributes[nm], a = at.array, n = at.itemSize; for (let t = 0; t < at.count; t += 3) for (let j = 0; j < n; j++) { const i1 = (t + 1) * n + j, i2 = (t + 2) * n + j, v = a[i1]; a[i1] = a[i2]; a[i2] = v; } } const nr = g.attributes.normal.array; for (let i = 0; i < nr.length; i++) nr[i] = -nr[i]; return g; }; // seen from the other side
+function archRoof(chord, rise, len, yTop, z, seg = 12) { // a gently curved roof along z: returns [outer, inner] geometries (inner faces down, for the lining)
+  const R = (chord * chord / 4 + rise * rise) / (2 * rise), th = 2 * Math.asin(chord / 2 / R), mk = (r) => new THREE.CylinderGeometry(r, r, len, seg, 1, true, Math.PI - th / 2, th).rotateX(Math.PI / 2).translate(0, yTop - R, z);
+  return [mk(R), flipG(mk(R - .012))]; }
+function archCap(chord, rise, yEdge, bottom, depth, z) { // an end panel: flat bottom, straight sides, curved top following archRoof
+  const R = (chord * chord / 4 + rise * rise) / (2 * rise), hw = chord / 2, a = Math.asin(hw / R), cy = yEdge + rise - R, sh = new THREE.Shape();
+  sh.moveTo(-hw, bottom); sh.lineTo(hw, bottom); sh.lineTo(hw, yEdge); sh.absarc(0, cy, R, Math.PI / 2 - a, Math.PI / 2 + a, false); sh.closePath();
+  return new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, z - depth / 2); }
+function archPanel(zc, z0, z1, R, yc, y0, y1, x, d = .05) { // a body side panel with a round wheel arch cut out of it, in the plane x = const
+  const sh = new THREE.Shape();
+  if (z0 <= zc - R) { sh.moveTo(z0, y0); sh.lineTo(zc - R, y0); sh.lineTo(zc - R, yc); sh.absarc(zc, yc, R, Math.PI, 0, true); }
+  else { const a = Math.acos((z0 - zc) / R); sh.moveTo(z0, yc + Math.sin(a) * R); sh.absarc(zc, yc, R, a, 0, true); }
+  sh.lineTo(zc + R, y0); sh.lineTo(z1, y0); sh.lineTo(z1, y1); sh.lineTo(z0, y1); sh.closePath();
+  return new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 14 }).rotateY(-Math.PI / 2).translate(x + (x > 0 ? d : 0), 0, 0); }
+// the auto's shared body: rounded rear tub, mudguards, a curved canvas top with its back panel and little rear window, and the fittings every auto has
+function autoShell(k, blk, yel) {
+  addP(k, blk, part(prof([[-1.12, .3], [.75, .3], [.8, .82], [-.92, .95], [-1.14, .86], [-1.2, .6]], 1.36, .08), 0, 0, 0, blk)); // rear tub
+  for (const s of [1, -1]) { addP(k, blk, part(new THREE.TorusGeometry(.34, .05, 6, 14, Math.PI), s * .66, .27, -.8, blk, 0, Math.PI / 2, 0)); k.trim.push(box(.06, .16, .5, s * .7, .33, -.36, 0x1a1a1a)); } // rear mudguards, footboard edges
+  addP(k, blk, part(new THREE.TorusGeometry(.32, .04, 6, 12, Math.PI * .8), 0, .27, 1.05, blk, 0, Math.PI / 2, Math.PI * .1)); // front mudguard
+  const [top, lin] = archRoof(1.5, .16, 2.32, 2.1, -.07); addP(k, yel, part(top, 0, 0, 0, yel)); k.trim.push(part(lin, 0, 0, 0, 0x1a1a1a)); // curved canvas top, dark lining inside
+  addP(k, yel, part(archCap(1.44, .15, 1.95, .9, .06, -1.2), 0, 0, 0, yel)); addP(k, yel, part(archCap(1.44, .15, 1.95, 1.7, .04, 1.08), 0, 0, 0, yel)); k.glass.push(rbox(.52, .2, .03, 0, 1.52, -1.235, 0, .03)); // back panel with the little rear window
+  for (const s of [1, -1]) { k.trim.push(cyl(.018, .018, 2.32, s * .745, 1.94, -.07, 0x111111, Math.PI / 2, 0, 0, 6)); k.chrome.push(cyl(.022, .022, .64, s * .68, 1.66, 1.0, 0), cyl(.022, .022, 1.16, s * .7, 1.41, -.15, 0), cyl(.014, .014, .7, s * .69, 1.2, -.55, 0, Math.PI / 2, 0, 0, 6)); } // canvas piping, roof stays, grab rails
+  k.trim.push(box(.9, .05, .12, 0, 1.74, 1.12, 0x111111, .2)); // sun visor over the windscreen
+  k.chrome.push(rbox(.5, .04, .05, 0, .5, 1.37, 0, .02), cyl(.03, .05, .09, .25, .92, 1.3, 0, Math.PI / 2, 0, 0, 10)); // nose guard, horn
+  for (let i = 0; i < 4; i++) for (const s of [1, -1]) k.trim.push(box(.02, .03, .3, s * .69, .6 + i * .06, -.85, 0x0a0a0a)); // engine air vents
+  k.chrome.push(cyl(.04, .04, .32, -.45, .3, -1.1, 0, Math.PI / 2, 0, 0, 10)); // silencer
+  for (const s of [1, -1]) { k.amber.push(box(.06, .06, .04, s * .38, 1.0, 1.33, 0)); k.chrome.push(cyl(.01, .01, .3, s * .5, 1.55, 1.15, 0, 0, 0, s * .8), box(.1, .07, .02, s * .62, 1.66, 1.17, 0)); k.tail.push(cyl(.06, .06, .03, s * .52, .72, -1.19, 0, Math.PI / 2, 0, 0, 12)); } // indicators, mirrors, round tail lamps
+}
 const autoTpl = {};
 // ---------- goods lorries, water tankers, mini goods trucks and school vans (one model per variant, shared by copies) ----------
 const heavyTpl = {};
@@ -1954,14 +1983,12 @@ function makeHeavy(kind, variant) {
 function makeAuto() { const sk = pick([0x6b4a32, 0x8d5a3b, 0x4e3524]); return cloneVeh(autoTpl[sk] ||= makeAutoModel(sk)); }
 function makeAutoModel(sk) {
   const k = kit(), blk = 0x141414, yel = 0xf2c200, kh = 0xb89c68;
-  addP(k, blk, part(prof([[-1.15, .32], [.75, .32], [.8, .8], [-1.15, .9]], 1.36, .06), 0, 0, 0, blk));
-  addP(k, blk, part(prof([[.7, .3], [1.32, .36], [1.39, .78], [1.2, 1.48], [.98, 1.52], [.86, .72]], .94, .06), 0, 0, 0, blk));
-  k.glass.push(box(.86, .36, .03, 0, 1.68, 1.08, 0, .15));
-  addP(k, yel, rbox(1.48, .1, 2.2, 0, 1.88, -.12, yel, .04)); addP(k, yel, rbox(1.44, .95, .07, 0, 1.38, -1.2, yel, .03));
-  for (const s of [1, -1]) { k.chrome.push(cyl(.022, .022, .5, s * .68, 1.62, 1.0, 0), cyl(.022, .022, 1.0, s * .7, 1.38, -.15, 0)); }
+  autoShell(k, blk, yel);
+  addP(k, blk, part(prof([[.7, .3], [1.32, .36], [1.39, .78], [1.3, 1.02], [.9, 1.02], [.82, .7]], .94, .06), 0, 0, 0, blk)); addP(k, yel, part(prof([[1.3, 1.0], [1.37, .9], [1.39, .78], [1.36, .7], [1.2, .7]], .96, .03), 0, 0, 0, yel)); // nose with its yellow band
+  k.glass.push(slab(1.3, 1.03, 1.13, 1.7, .02, .86, 0)); for (const s of [1, -1]) k.trim.push(slab(1.3, 1.02, 1.12, 1.72, .04, .04, 0x111111).translate(s * .44, 0, 0)); // windscreen and frame
   k.trim.push(box(1.22, .16, .52, 0, .98, -.65, 0x6d1515), box(1.22, .5, .12, 0, 1.25, -.92, 0x6d1515), box(.06, .45, .06, 0, 1.16, .8, 0x222222), box(.72, .04, .04, 0, 1.38, .74, 0x222222));
   k.trim.push(box(.36, .5, .24, 0, 1.4, .35, kh), box(.2, .22, .2, 0, 1.78, .37, sk), box(.22, .07, .22, 0, 1.91, .36, 0x111111), box(.1, .45, .1, .2, 1.4, .58, kh, -1.1), box(.1, .45, .1, -.2, 1.4, .58, kh, -1.1));
-  k.head.push(cyl(.09, .09, .06, 0, 1.13, 1.37, 0, Math.PI / 2, 0, 0, 14)); k.tail.push(box(.12, .08, .03, .52, .72, -1.17, 0), box(.12, .08, .03, -.52, .72, -1.17, 0));
+  k.head.push(cyl(.09, .09, .06, 0, 1.13, 1.37, 0, Math.PI / 2, 0, 0, 14)); k.chrome.push(cyl(.11, .11, .03, 0, 1.13, 1.34, 0, Math.PI / 2, 0, 0, 14));
   k.trim.push(box(.42, .12, .02, 0, .52, -1.18, 0xf2f2ee));
   addWheel(k, 0, .27, 1.05, .27, .14, true); addWheel(k, .62, .27, -.8, .27, .16); addWheel(k, -.62, .27, -.8, .27, .16);
   const g = assemble(k); g.add(blob(1.7, 3.0)); return g;
@@ -2059,12 +2086,11 @@ function playerCar(o) {
 
 function playerAuto() { // the Kerala autorickshaw: black body, yellow canvas top, open sides, handlebar, fare meter, bench seat behind
   const k = kit(), clear = [], blk = 0x141414, yel = 0xf2c200;
-  addP(k, blk, part(prof([[-1.15, .32], [.75, .32], [.8, .8], [-1.15, .9]], 1.36, .06), 0, 0, 0, blk)); // the floor pan and rear body
+  autoShell(k, blk, yel); // rear tub, mudguards, canvas top and fittings
   addP(k, blk, part(prof([[.7, .3], [1.32, .36], [1.39, .78], [1.3, 1.02], [.9, 1.02], [.82, .7]], .94, .06), 0, 0, 0, blk)); // the nose, up to the dashboard
   addP(k, yel, part(prof([[1.3, 1.0], [1.37, .9], [1.39, .78], [1.36, .7], [1.2, .7]], .96, .03), 0, 0, 0, yel)); // yellow nose band
   clear.push(slab(1.3, 1.03, 1.13, 1.7, .02, .86, 0xffffff)); // windscreen
-  for (const s of [1, -1]) { k.trim.push(slab(1.3, 1.02, 1.12, 1.72, .04, .04, 0x111111).translate(s * .44, 0, 0)); k.chrome.push(cyl(.022, .022, .5, s * .68, 1.62, 1.0, 0), cyl(.022, .022, 1.0, s * .7, 1.38, -.15, 0)); } // windscreen frame, roof stays
-  addP(k, yel, rbox(1.48, .1, 2.2, 0, 1.88, -.12, yel, .04)); addP(k, yel, rbox(1.44, .95, .07, 0, 1.38, -1.2, yel, .03)); k.trim.push(box(1.4, .02, 2.1, 0, 1.82, -.12, 0x1a1a1a)); // canvas top and back, lined inside
+  for (const s of [1, -1]) k.trim.push(slab(1.3, 1.02, 1.12, 1.72, .04, .04, 0x111111).translate(s * .44, 0, 0)); // windscreen frame
   for (const s of [1, -1]) k.trim.push(cyl(.06, .06, 1.2, s * .72, 1.76, -.55, 0x2a2a2a, Math.PI / 2)); // rolled-up side curtains
   k.trim.push(rbox(1.22, .16, .52, 0, .98, -.65, 0x6d1515, .04), rbox(1.22, .5, .12, 0, 1.25, -.92, 0x6d1515, .04)); k.chrome.push(cyl(.015, .015, 1.15, 0, 1.55, -.95, 0, 0, 0, Math.PI / 2)); // passenger bench and grab rail
   k.trim.push(rbox(.5, .12, .36, 0, 1.08, .3, 0x2a1d14, .04), box(.5, .3, .06, 0, 1.25, .1, 0x2a1d14), box(.08, .55, .08, 0, .78, .32, 0x222222)); // driver's seat
@@ -2072,10 +2098,9 @@ function playerAuto() { // the Kerala autorickshaw: black body, yellow canvas to
   addP(k, 0xdedcd2, rbox(.24, .14, .1, .3, 1.22, .86, 0xdedcd2, .02)); k.tail.push(box(.16, .05, .012, .3, 1.24, .805, 0)); // fare meter with red digits
   k.trim.push(cyl(.06, .06, .02, -.12, 1.16, .84, 0xe2e2e2, Math.PI / 2 + .3, 0, 0, 18)); // speedometer
   k.head.push(cyl(.09, .09, .06, 0, 1.13, 1.37, 0, Math.PI / 2, 0, 0, 14)); k.chrome.push(cyl(.11, .11, .03, 0, 1.13, 1.34, 0, Math.PI / 2, 0, 0, 14));
-  for (const s of [1, -1]) { k.amber.push(box(.06, .06, .04, s * .38, 1.0, 1.33, 0)); k.tail.push(box(.12, .08, .03, s * .52, .72, -1.17, 0)); k.chrome.push(cyl(.01, .01, .3, s * .5, 1.55, 1.15, 0, 0, 0, s * .8), box(.1, .07, .02, s * .62, 1.66, 1.17, 0)); } // indicators, tail lamps, mirrors
   k.trim.push(box(.06, .5, .06, 0, .7, 1.25, 0x222222, -.3)); k.chrome.push(cyl(.025, .025, .35, 0, .45, 1.2, 0, -.2)); k.trim.push(box(.36, .3, .02, 0, .45, -1.2, 0x111111)); // fork, front suspension, mud flap
   addWheel(k, 0, .27, 1.05, .27, .14, true); addWheel(k, .62, .27, -.8, .27, .16); addWheel(k, -.62, .27, -.8, .27, .16);
-  k.trim.push(cyl(.27, .27, .12, 0, 1.25, -1.28, 0x111111, Math.PI / 2, 0, 0, 18)); // spare wheel on the back
+  k.trim.push(cyl(.27, .27, .12, 0, 1.15, -1.3, 0x111111, Math.PI / 2, 0, 0, 18)); k.chrome.push(cyl(.15, .15, .125, 0, 1.15, -1.3, 0, Math.PI / 2, 0, 0, 14)); // spare wheel on the back
   const g = finishP(k, clear, { bw: 1.7, bl: 3.0 }), B = g.userData.body;
   B.add(g.userData.bar = piece(q => { q.chrome.push(cyl(.02, .02, .7, 0, 0, 0, 0, 0, 0, Math.PI / 2)); q.trim.push(cyl(.03, .03, .13, .32, 0, 0, 0x111111, 0, 0, Math.PI / 2), cyl(.03, .03, .13, -.32, 0, 0, 0x111111, 0, 0, Math.PI / 2), cyl(.025, .025, .25, 0, -.12, .02, 0x222222, .3)); }, [0, 1.3, .7]));
   B.add(g.userData.rider = piece(q => rider(q, 0, 1.1, .32, pick([0xb89c68, 0xe8e2d0, 0x2266aa])), [0, 0, 0]));
@@ -2131,10 +2156,21 @@ const DESTS = [['തമ്പാനൂർ', 'THAMPANOOR'], ['കോവളം', '
 const destMats = [];
 function destMat(i) { if (!destMats[i]) { const t = textTex([[DESTS[i][0], 60, 52], [DESTS[i][1], 34, 108]], 512, 128, '#0b0b0b', '#ffb300'); destMats[i] = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: .4 }); } return destMats[i]; }
 function busExterior(k, [a, b, c], player) {
-  if (player) { addP(k, a, rbox(2.5, 1.4, 7.95, 0, 1.05, -1.525, a, .07)); addP(k, a, rbox(2.5, 1.4, 2.1, 0, 1.05, 4.45, a, .07)); addP(k, a, box(.04, 1.4, 1.0, -1.23, 1.05, 2.9, a)); }
-  else addP(k, a, rbox(2.5, 1.4, 11, 0, 1.05, 0, a, .07));
-  addP(k, c, box(2.53, .14, 11.03, 0, 1.6, 0, c)); addP(k, c, box(2.53, .07, 11.03, 0, .66, 0, c));
-  addP(k, b, rbox(2.5, .56, 11, 0, 2.94, 0, b, .06)); addP(k, 0xdcd9d2, rbox(2.42, .22, 10.85, 0, 3.24, 0, 0xdcd9d2, .09));
+  // body below the windows: the upper band runs the full length; below it the lower band stops at round wheel arches
+  const WZ = [3.7, -3.4], AR = .62, Y1 = 1.12, dz = player ? [2.45, 3.4] : null, segs = [[-5.5, -3.4 - .72], [-3.4 + .72, player ? 2.45 : 3.7 - .72], [3.7 + .72, 5.5]];
+  if (player) { addP(k, a, rbox(2.5, .66, 7.95, 0, 1.42, -1.525, a, .07)); addP(k, a, rbox(2.5, .66, 2.1, 0, 1.42, 4.45, a, .07)); addP(k, a, box(.04, 1.4, 1.0, -1.23, 1.05, 2.9, a)); }
+  else addP(k, a, rbox(2.5, .66, 11, 0, 1.42, 0, a, .07));
+  for (const [z0, z1] of segs) { addP(k, a, rbox(2.5, .8, z1 - z0, 0, .75, (z0 + z1) / 2, a, .05)); addP(k, c, box(2.53, .07, z1 - z0 - .02, 0, .66, (z0 + z1) / 2, c)); }
+  for (const zc of WZ) for (const sd of [1, -1]) { const z0 = player && zc > 0 && sd > 0 ? 3.4 : zc - .72; addP(k, a, part(archPanel(zc, z0, zc + .72, AR, .52, .35, Y1 + .02, sd * 1.2), 0, 0, 0, a));
+    k.trim.push(part(new THREE.TorusGeometry(AR, .035, 6, 16, Math.PI), sd * 1.235, .52, zc, 0x111111, 0, Math.PI / 2, 0), box(.42, .78, 1.42, sd * .62, .76, zc, 0x101010)); } // arch lip and the dark wheelhouse
+  for (const zc of WZ) k.trim.push(box(.84, .78, 1.42, 0, .76, zc, 0x101010));
+  addP(k, c, box(2.53, .14, 11.03, 0, 1.6, 0, c));
+  addP(k, b, rbox(2.5, .56, 11, 0, 2.94, 0, b, .06));
+  { const [top] = archRoof(2.5, .2, 10.9, 3.42, 0, 20), cr = 0xdcd9d2; addP(k, cr, part(top, 0, 0, 0, cr)); addP(k, cr, part(archCap(2.5, .2, 3.22, 3.1, .04, 5.47), 0, 0, 0, cr)); addP(k, cr, part(archCap(2.5, .2, 3.22, 3.1, .04, -5.47), 0, 0, 0, cr)); } // curved roof with its end caps
+  for (const sd of [1, -1]) { k.trim.push(box(.03, .03, 11, sd * 1.265, 3.2, 0, 0x2a2a2a), box(.02, .025, 10.9, sd * 1.262, 1.69, 0, 0x111111), box(.02, .025, 10.9, sd * 1.262, 2.67, 0, 0x111111)); // rain gutter, window rubbers
+    for (const [z0, z1] of sd > 0 && player ? [[-5.3, 2.35], [3.5, 5.3]] : [[-5.3, 5.3]]) k.trim.push(cyl(.055, .055, z1 - z0, sd * 1.29, 2.6, (z0 + z1) / 2, 0x3e3b2c, Math.PI / 2, 0, 0, 8)); // rolled-up rain shutters over the windows
+    for (const z of [-1.6, 1.4]) if (!(player && sd > 0 && z > 1)) k.amber.push(box(.03, .06, .14, sd * 1.255, .95, z, 0)); // side marker lamps
+    k.trim.push(box(.03, .1, .5, sd * 1.255, .5, -5.2, 0xb01010)); } // rear reflectors
   for (let z = -5.3; z <= 5.35; z += 1.06) for (const x of [1.235, -1.235]) if (!(player && x > 0 && z > 2.3 && z < 3.5)) addP(k, b, box(.05, .96, .1, x, 2.18, z, b));
   if (!player) k.glass.push(box(2.44, .96, 10.85, 0, 2.18, 0, 0));
   k.trim.push(box(.07, .96, .07, 0, 2.18, 5.49, 0x161616), box(.09, .98, .09, 1.21, 2.18, 5.45, 0x161616), box(.09, .98, .09, -1.21, 2.18, 5.45, 0x161616), box(2.4, .06, .07, 0, 1.71, 5.49, 0x161616), box(2.4, .06, .07, 0, 2.65, 5.49, 0x161616));
@@ -2146,7 +2182,7 @@ function busExterior(k, [a, b, c], player) {
     k.chrome.push(cyl(.15, .15, .04, s * .92, .88, 5.52, 0, Math.PI / 2, 0, 0, 16));
     k.amber.push(box(.14, .1, .05, s * 1.12, 1.12, 5.53, 0), box(.12, .1, .05, s * 1.12, 1.02, -5.53, 0));
     k.tail.push(box(.22, .16, .05, s * .95, .95, -5.53, 0), box(.22, .16, .05, s * .95, 1.2, -5.53, 0));
-    for (const z of [3.7, -3.4]) { k.trim.push(box(.34, .2, 1.3, s * 1.1, 1.08, z, 0x121212), box(.3, .42, .03, s * 1.1, .42, z - .72, 0x111111)); }
+    for (const z of [3.7, -3.4]) k.trim.push(box(.3, .42, .03, s * 1.1, .42, z - .74, 0x111111)); // mud flaps
     k.chrome.push(cyl(.028, .028, 7.2, s * 1.08, 3.52, -.6, 0, Math.PI / 2, 0, 0, 6));
     for (const z of [-4.1, -.6, 2.9]) k.chrome.push(cyl(.02, .02, .22, s * 1.08, 3.42, z, 0, 0, 0, 0, 6));
     if (!player) k.trim.push(box(.36, .04, .04, s * 1.42, 2.62, 5.45, 0x222222, 0, s * .35), box(.06, .46, .26, s * 1.6, 2.25, 5.58, 0x141414));
@@ -2155,6 +2191,8 @@ function busExterior(k, [a, b, c], player) {
   for (const x of [-.95, -.6]) k.chrome.push(cyl(.02, .02, 2.95, x, 2.05, -5.6, 0, 0, 0, 0, 6));
   for (let y = .9; y < 3.5; y += .33) k.chrome.push(cyl(.016, .016, .35, -.775, y, -5.6, 0, 0, 0, Math.PI / 2, 6));
   k.trim.push(box(.55, .15, .02, 0, .74, 5.56, 0xf2f2ee), box(.55, .15, .02, 0, 1.32, -5.56, 0xf2f2ee), box(2.3, .5, .03, 0, 2.2, -5.535, 0x1c262d));
+  for (let y = .72; y < 1.08; y += .07) k.trim.push(box(1.0, .03, .02, 0, y, -5.56, 0x0c0c0c)); // engine grille at the back
+  k.trim.push(box(.9, .02, .03, -.5, 1.75, 5.52, 0x0a0a0a, 0, 0, .12), box(.9, .02, .03, .5, 1.75, 5.52, 0x0a0a0a, 0, 0, -.12), box(2.44, .14, .2, 0, 2.7, 5.45, 0x161616)); // big wipers, visor over the windscreen
 }
 const busTpl = new Map();
 function makeBus(liv) { // one model per livery; each bus gets its own destination board
