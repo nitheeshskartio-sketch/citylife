@@ -39,6 +39,12 @@ In the repository on GitHub: **Settings → Pages → Build and deployment → S
 pick branch `main` and folder `/ (root)`, and save. After a minute or two the game is at
 `https://<user>.github.io/<repository>/`.
 
+## Smooth on slower machines
+
+If the frame rate drops, the game cuts back by itself, one step at a time: first distant traffic and walkers
+(they leave only out of sight), then far-off parked vehicles and animals, then shadow updates, the glow, the
+tilt-shift blur, and last a little sharpness. When it runs smoothly again for a while, it all comes back.
+
 ## Controls
 
 | Key | What it does |

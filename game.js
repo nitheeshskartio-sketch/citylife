@@ -281,7 +281,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101g'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101h'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -3328,7 +3328,7 @@ function buildPlaceThemes() {
 function updateFest(dt) {
   crowdT.value += dt; const h = hourNow(); const on = w => typeof w === 'function' ? w(h) : Array.isArray(w[0]) ? w.some(([a, b]) => h >= a && h < b) : h >= w[0] && h < w[1];
   for (const c of crowdSets) c.im.visible = on(c.when);
-  if ((themeVT -= dt) < 0) { themeVT = .5; for (const t of themeVeh) t.g.visible = Math.abs(t.x - bus.x) < 350 && Math.abs(t.z - bus.z) < 350 && (!t.when || on(t.when)); } // parked vehicles at the places: only those near you are drawn
+  if ((themeVT -= dt) < 0) { themeVT = .5; for (const t of themeVeh) t.g.visible = Math.abs(t.x - bus.x) < 350 * PERF.near[PERF.lvl] && Math.abs(t.z - bus.z) < 350 * PERF.near[PERF.lvl] && (!t.when || on(t.when)); } // parked vehicles at the places: only those near you are drawn
   const night = h < 6.3 || h > 18.2; if (festPts) { festPts.material.color.setScalar(night ? 1.15 : .8); festPts.material.size = (night ? .32 : .24) * S; /* points are not scaled with the miniature root */ } if (festStars) festStars.material.emissiveIntensity = night ? 1.6 : .2;
 }
 // street dogs napping on the footpaths and at the road edge (the bus steers round them), and cows ambling along the roadside
@@ -3475,7 +3475,7 @@ function updateWild(dt) {
       if (!inBuilding(px, pz)) { H.cx = px; H.cz = pz; H.m.forEach((a, i) => { a.x = px + (rnd() - .5) * 8 - R.tz * sd * i * 1.5; a.z = pz + (rnd() - .5) * 8 + R.tx * sd * i * 1.5; a.tx = a.x; a.tz = a.z; a.state = 'graze'; });
         H.state = 'wait'; H.road = { x: R.x, z: R.z, nx: -R.tz * sd, nz: R.tx * sd, tx: R.tx, tz: R.tz, w: R.r.w }; } } }
   if ((wildT += dt) > .5) { wildT = 0; wildSolid = wild.filter(a => WILD[a.t].solid && Math.abs(a.x - bus.x) < 25 && Math.abs(a.z - bus.z) < 25);
-    for (const a of wild) { const d = Math.hypot(a.x - cam.x, a.z - cam.z); a.m.visible = d < 420; a.near = d < 260; a.onRd = a.near && onRoad(a.x, a.z, .8, false); } }
+    for (const a of wild) { const d = Math.hypot(a.x - cam.x, a.z - cam.z); a.m.visible = d < 420 * PERF.near[PERF.lvl]; a.near = d < 260; a.onRd = a.near && onRoad(a.x, a.z, .8, false); } }
   for (const H of herds) { H.t -= dt; const near = H.m.some(a => a.near);
     if (H.state === 'wait' && Math.hypot(H.cx - bus.x, H.cz - bus.z) < 120) startCross(H);
     else if (H.state === 'graze' && H.t < 0 && near && H.kind !== 'macaque' && H.kind !== 'peafowl') { H.t = 60 + rnd() * 120; if (rnd() < (H.kind === 'elephant' ? .55 : .3)) startCross(H); }
@@ -4466,6 +4466,26 @@ const tsPass = new ShaderPass({
 composer.addPass(tsPass); composer.addPass(new OutputPass());
 function sizeRT() { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); tsPass.uniforms.res.value.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); }
 
+// ---------- automatic cut-back: when frames get slow, thin out what matters least, and bring it back when smooth ----------
+// Each level adds to the one before. What goes first is what you notice least: distant traffic and walkers (they leave only out of
+// sight), then parked vehicles and animals far off, then shadow updates, the glow, the tilt-shift blur, and last the picture's sharpness.
+const PERF = { lvl: 0, t: 0, frames: [], slowT: 0, fastT: 0, lockT: 0, lastDown: -1e9, base: renderer.getPixelRatio(), shadowN: 0,
+  traffic: [1, .75, .6, .5, .45, .38], walk: [1, .8, .6, .5, .45, .4], near: [1, .8, .65, .55, .5, .45], shadowEvery: [1, 1, 2, 3, 4, 6] };
+function perfFrame(ms) { // called every frame with the real time since the last one
+  if (document.hidden || gamePaused() || switching) { PERF.frames.length = 0; return; }
+  const F = PERF.frames; F.push(ms); if (F.length > 90) F.shift(); if ((PERF.t += ms) < 500 || F.length < 20) return; PERF.t = 0;
+  const med = F.slice().sort((a, b) => a - b)[F.length >> 1]; // the median ignores a single stall (a tab switch, a garbage collection)
+  const now = performance.now(); PERF.lockT -= .5;
+  if (med > 38) { PERF.slowT += .5; PERF.fastT = 0; } else if (med < 22) { PERF.fastT += .5; PERF.slowT = 0; } else { PERF.slowT = Math.max(0, PERF.slowT - .5); PERF.fastT = 0; }
+  if (PERF.slowT >= 2.5 && PERF.lvl < 5) { if (now - PERF.lastUp < 12000) PERF.lockT = 90; setPerf(PERF.lvl + 1); PERF.slowT = 0; PERF.lastDown = now; F.length = 0; }
+  else if (PERF.fastT >= 8 && PERF.lvl > 0 && PERF.lockT <= 0) { setPerf(PERF.lvl - 1); PERF.fastT = 0; PERF.lastUp = now; F.length = 0; } // a step back up that soon turns slow again holds off trying for a while
+}
+function setPerf(l) { const was = PERF.lvl; PERF.lvl = l = clamp(l, 0, 5); if (l === was) return;
+  bloom.enabled = l < 3;
+  const pr = l >= 5 ? Math.min(PERF.base, 1) * .7 : l >= 4 ? Math.min(PERF.base, 1) * .85 : PERF.base; if (Math.abs(renderer.getPixelRatio() - pr) > .01) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); sizeRT(); }
+  renderer.shadowMap.autoUpdate = PERF.shadowEvery[l] === 1; renderer.shadowMap.needsUpdate = true;
+  console.info('performance level', l); }
+function perfShadows() { const k = PERF.shadowEvery[PERF.lvl]; if (k > 1 && ++PERF.shadowN % k === 0) renderer.shadowMap.needsUpdate = true; }
 // ---------- time of day ----------
 const TIMES = [
   { n: 'Day', sky: 0xcfe0d4, sun: 0xfff0d0, si: 2.6, hi: 1.3, hs: 0xd9ecff, em: 0, dir: [60, 90, 40] },
@@ -4515,7 +4535,7 @@ function applyClock(force) {
   scene.environment = ENVS[tIdx]; const ei = 1 - em * .75; for (const [m, b] of envMats) m.envMapIntensity = b * ei;
   headMat.emissiveIntensity = .3 + em * 2.9; tailIdle = .3 + em * .9; bloom.strength = .35 + em * .55;
   // how many vehicles, buses and walkers are out at this hour (Sunday is quieter, fewer buses)
-  const sun_ = isSunday() ? .65 : 1, tr = dayProf(h, TRAFFIC) * sun_, bu = dayProf(h, BUSES) * (isSunday() ? .7 : 1), wk = dayProf(h, WALK) * (isSunday() ? .8 : 1);
+  const sun_ = isSunday() ? .65 : 1, tr = dayProf(h, TRAFFIC) * sun_ * PERF.traffic[PERF.lvl], bu = dayProf(h, BUSES) * (isSunday() ? .7 : 1) * Math.max(.6, PERF.traffic[PERF.lvl]), wk = dayProf(h, WALK) * (isSunday() ? .8 : 1) * PERF.walk[PERF.lvl]; // the cut-back thins traffic and walkers (buses least), only out of sight
   vehicles.forEach(v => { v.rank ??= rnd(); const want = v.t === 'cow' ? !(h > 6.5 && h < 18) : v.t === 'ambulance' ? false : v.t === 'schoolvan' ? isSunday() || !((h > 7.2 && h < 9.6) || (h > 15.2 && h < 17.6)) : v.rank > (v.t === 'bus' ? bu : tr); /* ambulances run round the clock, school vans in school hours */ if (want !== !!v.sleep && (force || farFromView(v.rx ?? v.x, v.rz ?? v.z))) v.sleep = want; });
   for (const p of peds) { if (p.i >= WALKERS || !p.r || p.mode !== 'walk') continue; p.rank ??= rnd();
     const q = p.pair && peds.includes(p.pair) ? p.pair : p; // a pair goes out together
@@ -4927,7 +4947,7 @@ async function start(saved) {
 let last = performance.now(), mmT = 0;
 function loop() {
   requestAnimationFrame(loop);
-  const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now;
+  const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); perfFrame(now - last); last = now;
   if (gamePaused()) { if (engG) engG.gain.value = 0; if ((mmT += dt) > .1) { mmT = 0; drawBigMap(); if ($('menu').classList.contains('open')) pmInfoText(); } composer.render(0); return; } // paused: the world stands still until the menu or map is closed
   windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(5); updateLife(dt); updateTrain(dt); updateSignals(dt); updateSpecials(dt); updateBus(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt);
   if (eng) { // a 5-speed gearbox: revs climb in each gear, drop on the upshift
@@ -4937,7 +4957,7 @@ function loop() {
   { const was = bus.pv2 ?? 0; bus.acc = (bus.v - was) / Math.max(dt, 1e-3); if (was > 1.5 && Math.abs(bus.v) < .25) hiss(); bus.pv2 = bus.v; }
   updateNav(dt);
   if ((mmT += dt) > .1) { mmT = 0; drawMinimap(); drawBigMap(); }
-  tsPass.enabled = tsPass.uniforms.amount.value > .01;
+  tsPass.enabled = tsPass.uniforms.amount.value > .01 && PERF.lvl < 4; perfShadows();
   composer.render(dt);
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
