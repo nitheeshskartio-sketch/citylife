@@ -1,4 +1,4 @@
-# Trivandrum bus ride
+# CityLife
 
 A free-roam 3D drive through Thiruvananthapuram, built from real map data
 (© OpenStreetMap contributors, ODbL · Google Open Buildings, CC BY 4.0).
@@ -32,11 +32,22 @@ has a beach and breaking surf, and the sea carries on past the edge of the map. 
 the big map show the sea, backwaters, lakes, reservoirs and rivers. The road along the top of
 Neyyar Dam runs on the dam wall itself.
 
+Your money is always shown under the clock, and it goes with you everywhere, teleports included.
+For extra money you can pick up passengers. Switch to the autorickshaw or the taxi (a white car
+with a roof sign and yellow plates; your own car never takes fares) and turn on the taxi service
+with J or in the pause menu under Driving. Now and then a request comes in from near where you are:
+where the passenger is waiting, where they are going, about how far, and the fare. Accept it (Y) and
+the route takes you to them. Stop beside them and they get in, and the route switches to their
+destination. Stop there and they get out and pay. Fares follow the road distance: an auto is ₹30
+plus ₹15 a km (at least ₹40), a taxi is ₹50 plus ₹20 a km (at least ₹70). Change vehicle mid-ride
+and the booking is cancelled. A ride carries on across areas. Turn the service off any time; nothing
+else about the drive changes.
+
 ## Run it
 
 ### Easiest: the single file (no server)
 
-Run `python3 build_single.py`, then double-click **`Trivandrum bus ride.html`**, which it writes next to this folder.
+Run `python3 build_single.py`, then double-click **`CityLife.html`**, which it writes next to this folder.
 It holds the game and all 113 map areas, and opens in Chrome, Edge or Firefox.
 It needs the internet once, to load Three.js and the Malayalam font.
 
@@ -85,7 +96,9 @@ tilt-shift blur, and last a little sharpness. When it runs smoothly again for a 
 | L | Headlights: on, bright, off |
 | O | Place labels |
 | U | Sound on / off |
-| V | Change vehicle: bus, car, SUV, autorickshaw, bike, lorry |
+| V | Change vehicle: bus, car, taxi, SUV, autorickshaw, bike, lorry |
+| J | Taxi service on / off (autorickshaw or taxi only) |
+| Y / X | Accept / turn down a ride request |
 | M (or G) | Map of the whole city: search or tap a place, then Directions or Teleport |
 | Esc / Tab | Pause menu; closes the map |
 

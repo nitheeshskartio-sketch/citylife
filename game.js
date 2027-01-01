@@ -1,4 +1,4 @@
-// Trivandrum bus ride — a miniature, low-memory Three.js model of MG Road (East Fort → Palayam)
+// CityLife (Thiruvananthapuram) — a miniature, low-memory Three.js model of MG Road (East Fort → Palayam)
 // Streets and building outlines: © OpenStreetMap contributors (ODbL); more building outlines from Google Open Buildings (CC BY 4.0). All 3D is generated here.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -230,7 +230,7 @@ const winTex = canvasTex(512, 512, (x, w, h) => {
 winTex.wrapS = winTex.wrapT = THREE.RepeatWrapping;
 const winRM = canvasTex(512, 512, (x, w, h) => { // G = roughness, B = metalness
   x.fillStyle = 'rgb(0,235,0)'; x.fillRect(0, 0, w, h);
-  for (const [ox, oy, win] of BAYS) if (win) { x.fillStyle = 'rgb(0,120,0)'; x.fillRect(ox + 24, oy + 28, 80, 70); x.fillStyle = 'rgb(0,22,150)'; x.fillRect(ox + 28, oy + 32, 72, 62); }
+  for (const [ox, oy, win] of BAYS) if (win) { x.fillStyle = 'rgb(0,120,0)'; x.fillRect(ox + 24, oy + 28, 80, 70); x.fillStyle = 'rgb(0,150,35)'; x.fillRect(ox + 28, oy + 32, 72, 62); /* window glass: satin, barely metallic, so it does not mirror the sky into your eyes */ }
 }, false);
 winRM.wrapS = winRM.wrapT = THREE.RepeatWrapping;
 const winEm = canvasTex(512, 512, (x, w, h) => {
@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101k'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101l'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -321,7 +321,7 @@ async function loadRegionData(id) {
 function readTrip() { // the trip state survives the reload in the window name (works in a sandboxed frame too) and in the address
   try { if (typeof window.name === 'string' && window.name.startsWith('triv-trip:')) { const st = JSON.parse(window.name.slice(10)); window.name = ''; return st; } } catch (e) { window.name = ''; }
   try { const m = location.hash.match(/trip=([^&]+)/); return m ? JSON.parse(decodeURIComponent(m[1])) : null; } catch (e) { return null; } }
-function tripState(extra) { return Object.assign({ nav: nav && !nav.arrived ? [Math.round(nav.dest.x), Math.round(nav.dest.z), nav.dest.name] : undefined, dmg: bus.dmgBy ? Object.assign({}, bus.dmgBy, { [VP.k]: [bus.dmg, bus.broken] }) : undefined, r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, veh: VP.k, ssn: SEASON || undefined, clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
+function tripState(extra) { return Object.assign({ nav: nav && !nav.arrived ? [Math.round(nav.dest.x), Math.round(nav.dest.z), nav.dest.name] : undefined, dmg: bus.dmgBy ? Object.assign({}, bus.dmgBy, { [VP.k]: [bus.dmg, bus.broken] }) : undefined, r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, veh: VP.k, ssn: SEASON || undefined, taxi: taxiState(), clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
 function switchRegion(r, st) {
   if (switching) return;
   { let log = []; try { log = JSON.parse(sessionStorage.getItem('triv-sw') || '[]'); } catch (e) {} const now = Date.now(); log = log.filter(t => now - t < 40000); // never reload in a loop
@@ -819,14 +819,15 @@ function keralaRoof(g, ob, H, rc, temple) {
   let { u0, u1, v0, v1 } = ob; const o = .75; u0 -= o; u1 += o; v0 -= o; v1 += o;
   let along = (u1 - u0) >= (v1 - v0);
   const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, a = along ? (u1 - u0) / 2 : (v1 - v0) / 2, b = along ? (v1 - v0) / 2 : (u1 - u0) / 2;
-  const rh = Math.min(4.2, b * (temple ? .75 : .62)), ye = H - .35, r = Math.max(0, a - b * .9);
+  const rh = Math.min(4.2, b * (temple ? .75 : .62)), k = rh / (b * .9), ye = H - .15 - (o + .35) * k, r = Math.max(0, a - b * .9); // the eaves set low enough that the slope meets the wall tops: no gap under the roof to see through
   const P = (x, y, h) => { const [u, v] = along ? [cu + x, cv + y] : [cu + y, cv + x]; const [wx, wz] = ob.W(u, v); return [wx, h, wz]; };
   const E = [P(-a, -b, ye), P(a, -b, ye), P(a, b, ye), P(-a, b, ye)], R0 = P(-r, 0, ye + rh), R1 = P(r, 0, ye + rh);
   const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
   const bands = (e0, e1, r0, r1) => { for (let k = 0; k < 4; k++) { const t0 = k / 4, t1 = (k + 1) / 4, c = rc.clone().multiplyScalar(k % 2 ? 1.06 : .94);
     g.quad(lerp(e0, r0, t0), lerp(e1, r1, t0), lerp(e1, r1, t1), lerp(e0, r0, t1), c, 0, 0, 0, 0, true); } };
   bands(E[0], E[1], R0, R1); bands(E[2], E[3], R1, R0); bands(E[1], E[2], R1, R1); bands(E[3], E[0], R0, R0);
-  g.quad(E[0], E[1], E[2], E[3], C(0x3a2a20)); // soffit under the eaves
+  { const ai = Math.max(.2, a - o - .25), bi = Math.max(.2, b - o - .25), I = [P(-ai, -bi, ye), P(ai, -bi, ye), P(ai, bi, ye), P(-ai, bi, ye)], sc = C(0x6e5a48); // the soffit: only a band under the overhang (a full dark plane showed through as a black sheet wherever a wall was cut back)
+    for (let i = 0; i < 4; i++) g.quad(E[i], E[(i + 1) % 4], I[(i + 1) % 4], I[i], sc); }
   const rd = rc.clone().multiplyScalar(.6), up = [0, .09, 0];
   if (r > .1) g.quad(R0, R1, R1.map((x, i) => x + up[i]), R0.map((x, i) => x + up[i]), rd); // ridge tiles
   for (let i = 0; i < 4; i++) { const e = E[i], f = E[(i + 1) % 4]; g.vquad(e, f, [f[0], f[1] + .12, f[2]], [e[0], e[1] + .12, e[2]], C(0x4a3326), C(0x4a3326)); } // fascia board
@@ -890,7 +891,7 @@ function underDeck(p) { // any corner, edge point or the middle of the footprint
 const SEC = [4, 121, -483, -329];
 function buildBuildings() {
   makeAtlas(); makeRealShops();
-  bldMat = new THREE.MeshStandardMaterial({ map: winTex, roughnessMap: winRM, metalnessMap: winRM, roughness: 1, metalness: 1, vertexColors: true, emissiveMap: winEm, emissive: 0xffffff, emissiveIntensity: 0 }); envMats.push([bldMat, 1.3]);
+  bldMat = new THREE.MeshStandardMaterial({ map: winTex, roughnessMap: winRM, metalnessMap: winRM, roughness: 1, metalness: 1, vertexColors: true, emissiveMap: winEm, emissive: 0xffffff, emissiveIntensity: 0 }); envMats.push([bldMat, .45]);
   roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   shopMat = new THREE.MeshLambertMaterial({ map: atlas, side: THREE.DoubleSide, emissiveMap: atlas, emissive: 0xffffff, emissiveIntensity: 0 });
   tankGeo = new THREE.CylinderGeometry(.6, .6, 1.2, 10).translate(0, .6, 0); tankMat = new THREE.MeshLambertMaterial({ color: 0x222222 });
@@ -1795,7 +1796,7 @@ const matCache = {};
 const envMats = [];
 const std = (o) => { const m = new THREE.MeshStandardMaterial(o); envMats.push([m, o.envMapIntensity ?? 1]); return m; };
 function paintMat(hex) { if (!matCache[hex]) { const m = new THREE.MeshPhysicalMaterial({ color: hex, roughness: .32, metalness: .3, clearcoat: 1, clearcoatRoughness: .08 }); envMats.push([m, 1]); matCache[hex] = m; } return matCache[hex]; }
-const glassMat = (() => { const m = new THREE.MeshPhysicalMaterial({ color: 0x18232b, roughness: .03, metalness: .55 }); envMats.push([m, 1.7]); return m; })();
+const glassMat = (() => { const m = new THREE.MeshPhysicalMaterial({ color: 0x1f2b33, roughness: .35, metalness: .25 }); envMats.push([m, .6]); return m; })(); // tinted glass fronts: soft, not mirror-bright
 const chromeMat = std({ color: 0xe8e8e8, roughness: .15, metalness: 1, envMapIntensity: 1.2 });
 const trimMat = std({ vertexColors: true, roughness: .78, metalness: 0, envMapIntensity: .4 });
 const headMat = std({ color: 0xfffbea, emissive: 0xfff0c8, emissiveIntensity: .3, roughness: .1, metalness: .2 });
@@ -2008,11 +2009,16 @@ function playerCar(o) {
   for (const x of [dx, -dx]) { const sz = bz - .05; // front seats: cushion, backrest leaning back, headrest, rails
     k.trim.push(rbox(.48, .12, .5, x, fl + .18, sz + .05, SEAT, .04), box(.48, .62, .12, x, fl + .54, sz - .27, SEAT, -.18), rbox(.26, .17, .09, x, fl + .94, sz - .35, SEAT, .03), box(.03, .03, .5, x - .2, fl + .07, sz, 0x555555), box(.03, .03, .5, x + .2, fl + .07, sz, 0x555555)); }
   k.trim.push(rbox(W - .3, .12, .46, 0, fl + .18, rr + .34, SEAT, .04), box(W - .3, .56, .11, 0, fl + .5, rr + .08, SEAT, -.2), rbox(.24, .14, .08, -W * .26, fl + .84, rr + .02, SEAT, .03), rbox(.24, .14, .08, W * .26, fl + .84, rr + .02, SEAT, .03)); // rear bench
+  if (o.taxi) { // a taxi: roof sign, a blue band along each side, a fare meter on the dash
+    addP(k, 0x1a1a1a, box(.56, .04, .26, 0, rf + .02, (wt + rt) / 2, 0x1a1a1a)); addP(k, 0xf2c200, rbox(.52, .17, .22, 0, rf + .125, (wt + rt) / 2, 0xf2c200, .03));
+    for (const s of [1, -1]) addP(k, 0x1d3f8f, box(.012, .07, f - r - .5, s * (hw + .025), fl + .2, (f + r) / 2, 0x1d3f8f));
+    k.trim.push(rbox(.17, .07, .1, -dx, b0 + .05, wb - .5, 0x111111, .015)); k.tail.push(box(.12, .035, .006, -dx, b0 + .055, wb - .445, 0)); }
   const g = finishP(k, clear, { bw: W + .6, bl: f - r + .8 }), B = g.userData.body;
+  if (o.taxi) for (const s of [1, -1]) { const t = new THREE.Mesh(new THREE.PlaneGeometry(.44, .11), new THREE.MeshBasicMaterial({ map: textTex([['TAXI', 74, 64]], 256, 64, '#f2c200', '#111111') })); t.position.set(0, rf + .13, (wt + rt) / 2 + s * .111); if (s < 0) t.rotation.y = Math.PI; B.add(t); }
   B.add(g.userData.sw = piece(q => { q.trim.push(part(new THREE.TorusGeometry(.18, .022, 8, 28), 0, 0, 0, 0x161616), box(.3, .035, .03, 0, -.02, 0, 0x1c1c1c), box(.035, .14, .03, 0, -.09, 0, 0x1c1c1c), cyl(.06, .06, .05, 0, 0, 0, 0x202020, Math.PI / 2, 0, 0, 14)); }, [dx, b0 - .05, wb - .64], [-.42, 0, 0])); // the steering wheel (turns with the steering)
   k.trim.length = 0; const col2 = piece(q => q.trim.push(cyl(.03, .03, .3, 0, 0, 0, 0x1a1a1a, Math.PI / 2 - .42)), [dx, b0 - .1, wb - .52]); B.add(col2);
   B.add(g.userData.rider = piece(q => rider(q, dx, fl + .2, bz - .22, pick([0xffffff, 0x2266aa, 0x777777, 0x8a2a2a])), [0, 0, 0]));
-  plate(B, plateNo(), 0, sill + .26, F + .01, false); plate(B, plateNo(), 0, rby - .3, R - .005, true);
+  plate(B, plateNo(), 0, sill + .26, F + .01, false, o.taxi); plate(B, plateNo(), 0, rby - .3, R - .005, true, o.taxi); // a taxi carries the yellow commercial plates
   return g; }
 
 function playerAuto() { // the Kerala autorickshaw: black body, yellow canvas top, open sides, handlebar, fare meter, bench seat behind
@@ -2628,7 +2634,7 @@ function buildTerminal() {
       g.vquad([x - e.tx * .35, 0, z - e.tz * .35], [x + e.tx * .35, 0, z + e.tz * .35], [x + e.tx * .35, 5.2, z + e.tz * .35], [x - e.tx * .35, 5.2, z - e.tz * .35], concD, conc);
       if (k % 2 === 0) g.vquad([x - e.tx * .12, 5.2, z - e.tz * .12], [x + e.tx * .12, 5.2, z + e.tz * .12], [x + e.tx * .12, H, z + e.tz * .12], [x - e.tx * .12, H, z - e.tz * .12], conc, conc); } }
   const m = new THREE.Mesh(g.geo(), vcDS); m.castShadow = m.receiveShadow = true; root.add(m);
-  const gm = new THREE.Mesh(glass.geo(), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .08, metalness: .5 })); envMats.push([gm.material, 1.4]); root.add(gm);
+  const gm = new THREE.Mesh(glass.geo(), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .35, metalness: .25 })); envMats.push([gm.material, .6]); root.add(gm);
   solidPoly(p);
   const e = roadFace(p, 20); if (e) {
     faceBoard(e, [['കെ.എസ്.ആർ.ടി.സി. സെൻട്രൽ ബസ് സ്റ്റേഷൻ, തമ്പാനൂർ', 58, 70], ['KSRTC CENTRAL BUS STATION · THAMPANOOR', 50, 170]], Math.min(34, e.L * .8), 3.4, H - 2.4, '#c8102e', '#ffffff', .3);
@@ -4019,6 +4025,110 @@ function buildCoast() {
   const m = new THREE.Mesh(g, mt); m.renderOrder = 2; root.add(m);
 }
 
+// ---------- taxi / auto service: an optional side job, on and off at any time (J). Requests come in while you drive about;
+// accept one (Y) or let it go (X), pick the passenger up where they wait, take them where they are going, and the fare is yours ----------
+const rp = a => a[Math.floor(Math.random() * a.length)]; // not the seeded pick: requests should differ every drive
+const TAXI_FARE = { auto: { base: 30, km: 15, min: 40 }, car: { base: 50, km: 20, min: 70 } };
+const taxi = { on: false, job: null, offer: null, t: 10, earned: 0, trips: 0, msg: '', msgT: 0, uiT: 0 };
+const taxiKind = () => VP.k === 'auto' ? 'auto' : VP.k === 'taxi' ? 'car' : null; // only the working vehicles: the autorickshaw and the taxi car, never your own car
+const taxiFare = (kind, m) => { const f = TAXI_FARE[kind]; return Math.round(Math.max(f.min, f.base + m / 1000 * f.km)); };
+const HUB = /station|stand|hospital|medical|college|university|market|junction|temple|church|mosque|mall|beach|office|secretariat|school|park|stadium|airport|technopark|museum|zoo|fort|palace|lake|cinema|hotel|bank|court/i;
+let taxiFig = null; // the passenger: waiting, walking to the vehicle, riding, walking away
+function taxiPerson() {
+  const CK = crowdKit ||= makeCrowdKit(), g = new THREE.Group(), woman = Math.random() < .45;
+  g.add(new THREE.Mesh(CK.cloth, new THREE.MeshLambertMaterial({ vertexColors: true, color: rp(woman ? SAREE : SHIRT) })));
+  g.add(new THREE.Mesh(CK.head, new THREE.MeshLambertMaterial({ vertexColors: true, color: rp(SKIN) })));
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g; }
+function taxiFigAt(x, z, h) { if (!taxiFig) { taxiFig = { g: taxiPerson(), mode: 'wait', t: 0 }; } const f = taxiFig; if (f.g.parent !== root) { f.g.removeFromParent(); root.add(f.g); }
+  f.x = x; f.z = z; f.h = h; f.g.scale.set(1, 1, 1); f.g.position.set(x, elevAt(x, z), z); f.g.rotation.set(0, h, 0); return f; }
+function taxiFigRemove() { if (taxiFig) { taxiFig.g.removeFromParent(); taxiFig = null; } }
+function taxiSeat() { const f = taxiFig; if (!f) return; f.g.removeFromParent(); f.mode = 'ride';
+  if (VP.k === 'auto') { busG.add(f.g); f.g.position.set(0, .3, -.5); f.g.rotation.set(0, 0, 0); f.g.scale.set(.95, .66, .95); } } // on the auto's back bench; in a car they are out of sight inside
+function taxiSide(d) { const rx = Math.cos(bus.h), rz = -Math.sin(bus.h); return [bus.x - rx * d, bus.z - rz * d]; } // the kerb side (traffic keeps left)
+function taxiSay(s, t = 5) { taxi.msg = s; taxi.msgT = t; taxiUI(); }
+function taxiUI() {
+  const el = $('taxi'); if (!el) return; const j = taxi.job, o = taxi.offer, show = taxi.on && (o || j || taxi.msgT > 0);
+  el.hidden = !show; if (!show) return; $('txBtns').hidden = !o;
+  let h = '';
+  if (o) h = `<b>${o.kind === 'auto' ? 'Auto' : 'Taxi'} request</b><div>From ${o.pname}</div><div>To ${o.dname}</div><div>About ${fmtDist(o.est)} · ₹${o.fare}</div>`;
+  else if (j && j.stage !== 'ride') h = `<b>Pick up</b><div>${j.pname}</div><div>${fmtDist(Math.hypot(j.px - bus.x, j.pz - bus.z))} away · stop beside them</div>`;
+  else if (j) { const done = Math.max(0, (bus.odo || 0) - j.odo0); h = `<b>To ${j.dname}</b><div>Ride ${fmtDist(done)} · ₹${j.fare}</div><div>${fmtDist(Math.hypot(j.dx - bus.x, j.dz - bus.z))} to go</div>`; }
+  else h = taxi.msg;
+  if (!o) h += `<small>Taxi earnings ₹${taxi.earned} · ${taxi.trips} trip${taxi.trips === 1 ? '' : 's'}</small>`;
+  $('txBody').innerHTML = h; }
+function setTaxi(on) {
+  taxi.on = on; if (!on) { if (taxi.job) taxiCancel(''); taxi.offer = null; }
+  taxi.t = 5 + Math.random() * 10; const b = $('bTaxi'); if (b) { b.textContent = 'Taxi service: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on); }
+  taxi.msgT = 0; if (on) taxiSay(taxiKind() ? 'Taxi service on: requests will come in as you drive' : 'Taxi service on: switch to the autorickshaw or the taxi (V) to get requests', 4); taxiUI(); }
+function taxiOffer() {
+  const kind = taxiKind(); if (!kind) return false; const [a, b, c, d] = bounds, M = 80;
+  const near = navIdx.filter(q => !q.far && q.x > a + M && q.x < c - M && q.z > b + M && q.z < d - M && q.k !== 'Road' && (() => { const r = Math.hypot(q.x - bus.x, q.z - bus.z); return r > 180 && r < (kind === 'auto' ? 1200 : 1700); })());
+  if (!near.length) return false;
+  for (let tries = 0; tries < 12; tries++) { const q = rp(near), s = roadSegsNear(q.x, q.z, 140, 6).find(s => { const r = roadsP[s.ri]; return r.cls < 3 && !r.br; }); if (!s) continue;
+    const r = roadsP[s.ri], off = Math.max(r.w, 6) / 2 + 1.2, px = s.px + s.tz * off, pz = s.pz - s.tx * off; // waiting at the roadside
+    const pool = (CITY ? CITY.places.map(p => ({ en: p[0], x: p[2], z: p[3] })) : navIdx).filter(p => { const dd = Math.hypot(p.x - px, p.z - pz); return p.en !== q.en && dd > (kind === 'auto' ? 900 : 1500) && dd < (kind === 'auto' ? 7000 : 13000); });
+    if (!pool.length) continue; const hubs = pool.filter(p => HUB.test(p.en)), D2 = rp(hubs.length && Math.random() < .75 ? hubs : pool);
+    const est = Math.hypot(D2.x - px, D2.z - pz) * 1.3 + Math.hypot(px - bus.x, pz - bus.z) * 0; // the ride itself: the road is about a third longer than the straight line
+    taxi.offer = { kind, px, pz, ph: Math.atan2(-s.tz, s.tx), pname: 'near ' + q.en, dx: D2.x, dz: D2.z, dname: D2.en, est, fare: taxiFare(kind, est), ttl: 22 };
+    taxiChime(); taxiUI(); return true; }
+  return false; }
+function taxiChime() { if (!ac || muted) return; const t = ac.currentTime; for (const [f, d] of [[880, 0], [1320, .14]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.06, t + d + .02); g.gain.exponentialRampToValueAtTime(.001, t + d + .3); o.connect(g).connect(ac.destination); o.start(t + d); o.stop(t + d + .32); } }
+function taxiAccept() { const o = taxi.offer; if (!o) return; taxi.offer = null;
+  taxi.job = { kind: o.kind, veh: VP.k, stage: 'pick', px: o.px, pz: o.pz, ph: o.ph, pname: o.pname, dx: o.dx, dz: o.dz, dname: o.dname, est: o.est, fare: o.fare, odo0: 0 };
+  navTo(o.px, o.pz, 'Passenger ' + o.pname); taxiFigAt(o.px, o.pz, o.ph).mode = 'wait'; taxiUI(); }
+function taxiReject() { if (!taxi.offer) return; taxi.offer = null; taxi.t = 15 + Math.random() * 25; taxiUI(); }
+function taxiCancel(why) { // the booking is dropped: no route, and a passenger already aboard gets out here
+  const j = taxi.job; if (!j) return; taxi.job = null; if (nav) clearNav();
+  if (taxiFig) { if (taxiFig.mode === 'ride') { const [x, z] = taxiSide(2.2); taxiFigAt(x, z, bus.h + Math.PI / 2); } taxiFig.mode = 'leave'; taxiFig.t = 0; }
+  taxi.t = 20 + Math.random() * 20; if (why) taxiSay(why, 4); else taxiUI(); }
+function updateTaxi(dt) {
+  if (taxi.msgT > 0 && (taxi.msgT -= dt) <= 0) taxiUI();
+  const f = taxiFig; if (f && f.g.parent === root) { // the passenger on foot
+    if (f.mode === 'wait') { f.t += dt; f.g.rotation.y = Math.atan2(bus.x - f.x, bus.z - f.z); f.g.position.y = elevAt(f.x, f.z) + (Math.hypot(bus.x - f.x, bus.z - f.z) < 60 ? Math.abs(Math.sin(f.t * 5)) * .05 : 0); } // a hopeful little bounce as you come near
+    else if (f.mode === 'walk' || f.mode === 'leave') { f.t += dt; const [tx, tz] = f.mode === 'walk' ? taxiSide(1.2) : [f.x + Math.sin(f.h) * 3, f.z + Math.cos(f.h) * 3], dx = tx - f.x, dz = tz - f.z, L = Math.hypot(dx, dz);
+      if (f.mode === 'walk' && (L < .5 || f.t > 6)) { taxiSeat(); startRide(); }
+      else if (f.mode === 'leave' && f.t > 5) taxiFigRemove();
+      else if (L > .05) { const sp = Math.min(L, 1.3 * dt); f.x += dx / L * sp; f.z += dz / L * sp; if (f.mode === 'walk') f.h = Math.atan2(dx, dz); f.g.position.set(f.x, elevAt(f.x, f.z) + Math.abs(Math.sin(f.t * 7)) * .03, f.z); f.g.rotation.y = f.h; } } }
+  if (!taxi.on) return;
+  const kind = taxiKind();
+  if (taxi.offer) { if ((taxi.offer.ttl -= dt) < 0 || !kind || kind !== taxi.offer.kind) { taxi.offer = null; taxi.t = 12 + Math.random() * 20; taxiUI(); } }
+  const j = taxi.job;
+  if (!j && !taxi.offer) { if (kind && !bus.broken && (taxi.t -= dt) < 0) { if (!taxiOffer()) taxi.t = 8; } }
+  if (j) {
+    if (j.veh !== VP.k) { taxiCancel('Ride cancelled: you changed vehicle'); return; }
+    const v = Math.abs(bus.v);
+    if (j.stage === 'pick') { const d = Math.hypot(j.px - bus.x, j.pz - bus.z);
+      if (!taxiFig && d < 700 && j.px > bounds[0] && j.px < bounds[2] && j.pz > bounds[1] && j.pz < bounds[3]) taxiFigAt(j.px, j.pz, j.ph).mode = 'wait'; // back in the passenger's area
+      if (d < 16 && v < 1.2 && taxiFig && taxiFig.mode === 'wait') { j.stage = 'board'; taxiFig.mode = 'walk'; taxiFig.t = 0; }
+      if (!nav && d > 30) navTo(j.px, j.pz, 'Passenger ' + j.pname); }
+    else if (j.stage === 'board') { if (v > 2.5 && taxiFig) { j.stage = 'pick'; taxiFigAt(taxiFig.x, taxiFig.z, taxiFig.h).mode = 'wait'; } } // drove off before they got in
+    else if (j.stage === 'ride') { const d = Math.hypot(j.dx - bus.x, j.dz - bus.z);
+      if (d < 45 && v < 1.5) taxiDrop();
+      else if (!nav && d > 60) navTo(j.dx, j.dz, j.dname); } }
+  if ((taxi.uiT -= dt) < 0) { taxi.uiT = .3; if (taxi.job || taxi.offer) taxiUI(); } }
+function startRide() { const j = taxi.job; if (!j) return; j.stage = 'ride'; j.odo0 = bus.odo || 0;
+  if (navTo(j.dx, j.dz, j.dname) && nav) { j.road = nav.len + (nav.extra || 0); j.fare = taxiFare(j.kind, j.road); } // the fare by the road distance, fixed when the meter starts
+  taxiUI(); }
+function taxiDrop() { const j = taxi.job; if (!j) return; taxi.job = null; if (nav) clearNav();
+  const [x, z] = taxiSide(2.2); taxiFigAt(x, z, bus.h + Math.PI / 2).mode = 'leave'; taxiFig.t = 0;
+  bus.fare += j.fare; taxi.earned += j.fare; taxi.trips++; const km = Math.max(j.road || 0, (bus.odo || 0) - j.odo0);
+  taxiChime(); taxi.t = 15 + Math.random() * 25; taxiSay(`<b>Paid ₹${j.fare}</b><div>${j.dname} · ${fmtDist(km)}</div>`, 6); }
+function taxiRestore(s) { // carried over an area change
+  if (!s) return; taxi.earned = s.e || 0; taxi.trips = s.n || 0; setTaxi(!!s.on); taxi.msgT = 0;
+  const j = s.j; if (!j || j.veh !== VP.k) { taxiUI(); return; } taxi.job = j;
+  if (j.stage === 'ride') { taxiFig = { g: taxiPerson(), mode: 'ride', t: 0 }; if (VP.k === 'auto') { busG.add(taxiFig.g); taxiFig.g.position.set(0, .3, -.5); taxiFig.g.scale.set(.95, .66, .95); } j.odo0 = (bus.odo || 0) - (j.done || 0); }
+  else j.stage = 'pick';
+  taxiUI(); }
+// your money, always on screen like a game's cash counter: it rolls up when you are paid, with the amount shown under it for a moment
+const CASH = { shown: null, pop: 0 };
+function cashHud(dt = .1) {
+  if (CASH.shown === null) CASH.shown = bus.fare;
+  const d = bus.fare - CASH.shown;
+  if (d > 0 && CASH.pop <= 0 && !CASH.from) { CASH.from = CASH.shown; $('cashP').textContent = '+₹' + d.toLocaleString('en-IN'); $('cashP').classList.add('on'); CASH.pop = 3.5; }
+  if (d !== 0) CASH.shown = d > 0 ? Math.min(bus.fare, CASH.shown + Math.max(1, d * Math.min(1, (dt || .1) * 3))) : bus.fare;
+  if (CASH.pop > 0 && (CASH.pop -= dt || .1) <= 0) { $('cashP').classList.remove('on'); CASH.from = 0; }
+  $('cashV').textContent = '₹' + Math.round(CASH.shown).toLocaleString('en-IN'); }
+const taxiState = () => taxi.on || taxi.earned ? { on: taxi.on ? 1 : 0, e: taxi.earned, n: taxi.trips, j: taxi.job ? Object.assign({}, taxi.job, { done: Math.max(0, (bus.odo || 0) - taxi.job.odo0) }) : undefined } : undefined;
 // ---------- traffic signals at the real MG Road junctions ----------
 const OSM_SIG = [['Signal', 8.42939, 77.03518], ['Signal', 8.42905, 77.03549], ['Signal', 8.43167, 77.03112], ['Signal', 8.43204, 77.03090], ['Pallichal', 8.44128, 77.01861], ['Pallichal', 8.44165, 77.01833], ['Signal', 8.40606, 76.97687], ['Signal', 8.53378, 76.88239], ['Museum Junction', 8.50910, 76.95671], ['Ambalamukku Junction', 8.53156, 76.96161], ['Pattom', 8.51865, 76.94230], ['Peroorkada Junction', 8.53698, 76.96651], ['Charachira', 8.51380, 76.94622], ['Bakery Junction', 8.50559, 76.95159], ['PMG', 8.50873, 76.95226], ['PMG', 8.50947, 76.94903], ['PMG', 8.50833, 76.95002], ['Vellayambalam', 8.51136, 76.96230], ['Signal', 8.50859, 76.95317], ['Thekkumood', 8.50938, 76.94108], ['Paruthippara', 8.53482, 76.94243], ['Peroorkada Junction', 8.53760, 76.96662], ['Kowdiar Junction', 8.52220, 76.96065], ['Vellayambalam', 8.51032, 76.96070], ['Ulloor', 8.53010, 76.92892], ['Palayam', 8.50404, 76.95105], ['Chenthitta Signal', 8.48456, 76.95499], ['Vazhuthacaud Jn.', 8.50096, 76.95891], ['Pazhavangadi', 8.48464, 76.94767], ['Panavila', 8.49738, 76.95522], ['South Fort', 8.47910, 76.94749], ['Jagathy', 8.49430, 76.96449], ['Chakkai Junction', 8.49191, 76.92277], ['Pulimoodu', 8.49492, 76.94796], ['Signal', 8.49858, 76.94858], ['Palayam', 8.50219, 76.94993], ['Kaithamukku', 8.48993, 76.94128], ['Signal', 8.49968, 76.94448], ['Kaithamukku', 8.48948, 76.94132], ['Eachankkal Junction', 8.48007, 76.93455], ['Kaithamukku', 8.48959, 76.94088], ['Kairali Nagar', 8.47975, 76.93405], ['Signal', 8.44948, 76.94841], ['Statue Junction', 8.49766, 76.94845], ['Thiruvananthapuram', 8.48814, 76.94761], ['Vazhuthacaud', 8.50198, 76.95953], ['Kaimanam', 8.47327, 76.97746], ['Karamana', 8.48199, 76.96633], ['Signal', 8.49941, 76.94400], ['Pravachambalam', 8.44845, 77.01230], ['Signal', 8.45432, 77.00315], ['vellayani jn', 8.45748, 77.00004], ['vellayani jn', 8.45784, 76.99940], ['Pappanamcode', 8.46974, 76.98179]]; // traffic signals mapped in OpenStreetMap (© OpenStreetMap contributors), one entry per junction
 const SIGJ = [['East Fort', 8.48317, 76.94748], ['Overbridge', 8.48941, 76.94738], ['Ayurveda College', 8.49096, 76.94711], ['Pulimoodu', 8.49492, 76.94805], ['Statue', 8.49766, 76.94845], ['Spencer Junction', 8.50053, 76.94933], ['Palayam', 8.50398, 76.95108]];
@@ -4414,6 +4524,7 @@ let busG, busWheels = [], doorPanel, headL, busGlass, busBeam = null;
 const VEHS = [
   { k: 'bus', name: 'KSRTC bus', st: [.6, 1.3, 1.3, .012, 3.4, 4.5], mass: 12, ic: '🚌', len: 11.1, hw: 1.25, wb: 6.2, vmax: 30, acc: 3.6, cam: [6.5, -17, 2, 8] },
   { k: 'car', name: 'Car', st: [.62, 3.4, 4.2, .0045, 8.5, 9], mass: 1.1, ic: '🚗', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.36, 1.24, -.4], make: () => playerCar({ W: 1.7, f: 1.95, r: -1.95, sill: .3, fl: .42, b0: .92, b1: .98, rf: 1.46, wb: 1.0, wt: .2, rt: -1.42, rb: -1.85, rby: .98, hf: .76, wr: .31, wz: 1.25, bz: -.18, cz: -1.2, col: 0xd9d9d9, seat: 0x3b3632, spoiler: true }) },
+  { k: 'taxi', name: 'Taxi', st: [.62, 3.4, 4.2, .0045, 8.5, 9], mass: 1.1, ic: '🚕', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.36, 1.24, -.4], make: () => playerCar({ W: 1.7, f: 1.95, r: -1.95, sill: .3, fl: .42, b0: .92, b1: .98, rf: 1.46, wb: 1.0, wt: .2, rt: -1.42, rb: -1.85, rby: .98, hf: .76, wr: .31, wz: 1.25, bz: -.18, cz: -1.2, col: 0xf4f4f0, seat: 0x2c2a28, taxi: true }) },
   { k: 'suv', name: 'SUV / jeep', st: [.6, 3, 3.6, .005, 7.6, 8], mass: 1.8, ic: '🚙', len: 4.5, hw: .95, wb: 2.75, vmax: 42, acc: 5.2, cam: [3.6, -9.5, 1.3, 6], eye: [-.38, 1.4, -.1], make: () => playerCar({ W: 1.82, f: 2.27, r: -2.28, sill: .42, fl: .56, b0: 1.1, b1: 1.14, rf: 1.68, wb: 1.42, wt: .75, rt: -2.05, rb: -2.2, rby: 1.12, hf: 1.0, wr: .38, wz: 1.45, bz: .1, cz: -1.25, col: 0x1f3a5f, seat: 0x2c2a28, rails: true }) },
   { k: 'auto', name: 'Autorickshaw', st: [.72, 3.6, 4.6, .011, 5.2, 9], mass: 0.45, ic: '🛺', len: 2.6, hw: .7, wb: 1.85, vmax: 19, acc: 3.4, cam: [2.8, -7, 1, 5], eye: [0, 1.72, .28], make: () => playerAuto() },
   { k: 'scooter', name: 'Bike / scooter', st: [.7, 4.2, 5.2, .006, 8.8, 10], mass: 0.2, ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.62, -.2], make: () => playerScooter() },
@@ -4874,7 +4985,7 @@ function updateBus(dt) {
   const offN = n2 ? riders.filter(p => p.dest === n2.st && p.mode === 'ride').length : 0, waitN = n2 ? n2.st.wait.filter(p => p.mode === 'wait').length : 0;
   $('doorst').textContent = bus.doorOpen ? 'Doors open — passengers getting on and off' : pr.d > 35 ? 'Off route — press R to return' : (offN ? `Stop requested · ${offN} getting off` : 'No one getting off') + (waitN ? ` · ${waitN} waiting` : '');
   $('doorst').classList.toggle('req', offN > 0 && !bus.doorOpen);
-  $('pax').textContent = `${riders.length}/${CAP}`; $('fare').textContent = '₹' + bus.fare; $('rate').textContent = '★ ' + bus.rating.toFixed(1);
+  $('pax').textContent = `${riders.length}/${CAP}`; $('fare').textContent = '₹' + bus.fare; cashHud(dt); $('rate').textContent = '★ ' + bus.rating.toFixed(1);
   bus.ps = pr.s; bus.pd = pr.d;
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -4960,7 +5071,7 @@ function buildLabels() {
 // ---------- post-processing: Unreal-style bloom, miniature "toy lens", filmic output ----------
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .55, .45, .92); composer.addPass(bloom);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .55, .45, .97); composer.addPass(bloom);
 const tsPass = new ShaderPass({
   uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(innerWidth, innerHeight) }, amount: { value: 0 }, focus: { value: .52 } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -5039,7 +5150,7 @@ function applyClock(force) {
   if (bldMat) { bldMat.emissiveIntensity = em * .6; shopMat.emissiveIntensity = em * .55 * (h > 8 && h < 21.5 ? 1 : .25); if (shopMat2) shopMat2.emissiveIntensity = shopMat.emissiveIntensity; bulbMat.emissiveIntensity = em * 2; }
   curEm = em; setLights(lightMode); lampHeadMat.emissiveIntensity = clamp((em - .15) / .6, 0, 1) * 3.2; poolMat.opacity = clamp((em - .15) / .6, 0, 1); beamMat.opacity = clamp((em - .1) / .6, 0, 1) * .75; if (adMat) adMat.emissiveIntensity = em * .16;
   scene.environment = ENVS[tIdx]; const ei = 1 - em * .75; for (const [m, b] of envMats) m.envMapIntensity = b * ei;
-  headMat.emissiveIntensity = .3 + em * 2.9; tailIdle = .3 + em * .9; bloom.strength = .35 + em * .35;
+  headMat.emissiveIntensity = .3 + em * 2.9; tailIdle = .3 + em * .9; bloom.strength = .15 + em * .5; // by day almost none: sunlit white walls should not glow
   // how many vehicles, buses and walkers are out at this hour (Sunday is quieter, fewer buses)
   const sun_ = isSunday() ? .65 : 1, tr = dayProf(h, TRAFFIC) * sun_ * PERF.traffic[PERF.lvl], bu = dayProf(h, BUSES) * (isSunday() ? .7 : 1) * Math.max(.6, PERF.traffic[PERF.lvl]), wk = dayProf(h, WALK) * (isSunday() ? .8 : 1) * PERF.walk[PERF.lvl]; // the cut-back thins traffic and walkers (buses least), only out of sight
   vehicles.forEach(v => { v.rank ??= rnd(); const want = v.t === 'cow' ? !(h > 6.5 && h < 18) : v.t === 'ambulance' ? false : v.t === 'schoolvan' ? isSunday() || !((h > 7.2 && h < 9.6) || (h > 15.2 && h < 17.6)) : v.t === 'decker' ? !(h > 9 && h < 20) : v.t === 'shuttle' ? isSunday() || !((h > 7.5 && h < 10.5) || (h > 16.5 && h < 21)) : v.t === 'elelorry' ? !((h > 5.5 && h < 9.5) || (h > 16 && h < 19.5)) : v.t === 'cart' ? !(h > 7 && h < 17) : v.t === 'fishvan' ? !((h > 4.5 && h < 11) || (h > 15 && h < 19)) : v.rank > (v.t === 'bus' ? bu : tr); /* ambulances run round the clock, school vans in school hours */ if (want !== !!v.sleep && (force || farFromView(v.rx ?? v.x, v.rz ?? v.z))) v.sleep = want; });
@@ -5378,6 +5489,9 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyU') { muted = !muted; if (ac) muted ? ac.suspend() : ac.resume(); toast(muted ? 'Sound off' : 'Sound on'); }
   if (e.code === 'KeyR') repairBus();
   if (e.code === 'KeyV') setVehicle(VEHS[(VEHS.indexOf(VP) + 1) % VEHS.length].k);
+  if (e.code === 'KeyJ' && !e.repeat) setTaxi(!taxi.on);
+  if (e.code === 'KeyY') taxiAccept();
+  if (e.code === 'KeyX') taxiReject();
   if (e.code === 'KeyK') setWeather((wxIdx + 1) % 3);
   if (e.code === 'KeyH') hornOn(true);
 });
@@ -5396,6 +5510,7 @@ function toggleLabels() { showLabels = !showLabels; labels.forEach(l => l.visibl
 $('bAuto').onclick = () => { audio(); toggleAuto(); };
 $('bReset').onclick = () => { audio(); repairBus(); };
 $('bLights').onclick = () => setLights((lightMode + 1) % 3);
+$('bTaxi').onclick = () => setTaxi(!taxi.on); $('txY').onclick = taxiAccept; $('txN').onclick = taxiReject;
 $('bDoor').onclick = () => { audio(); setDoor(!bus.doorOpen); };
 $('bTime').onclick = jumpClock; $('bRate').onclick = cycleRate;
 $('bWx').onclick = () => setWeather((wxIdx + 1) % 3);
@@ -5454,7 +5569,7 @@ async function start(saved) {
       if (ef) spawnNear((ef[2] - 76.949) * 111320 * Math.cos(8.4935 * Math.PI / 180), -(ef[1] - 8.4935) * 110574); else spawnNear((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); }
     if (saved && saved.go) { spawnAt(saved.x, saved.z); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; } }
     else if (saved && saved.x !== undefined) { Object.assign(bus, { x: saved.x, z: saved.z, h: saved.h, v: saved.v || 0, fare: saved.fare || 0, rdir: saved.rdir || 1 }); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; rateIdx = saved.clk[2] ?? rateIdx; $('bRate').textContent = RATES[rateIdx][1]; applyClock(true); } if (saved.auto) toggleAuto(); setDest(); }
-    if (saved?.dmg) bus.dmgBy = Object.assign({}, saved.dmg, { [VP.k]: saved.dmg[VP.k] || [0, false] }); setVehicle(saved?.veh || 'bus'); if (saved?.x !== undefined) camSnap = true;
+    if (saved?.dmg) bus.dmgBy = Object.assign({}, saved.dmg, { [VP.k]: saved.dmg[VP.k] || [0, false] }); if (saved?.fare) bus.fare = saved.fare; setVehicle(saved?.veh || 'bus'); taxiRestore(saved?.taxi); // money goes with you on a teleport too if (saved?.x !== undefined) camSnap = true;
     camera.position.copy(worldV(bus.x, 40, bus.z - 60)); camPos.copy(camera.position);
     setCam(saved?.cam ?? 0);
     window.claude?.hot?.snapshot?.(() => tripState());
@@ -5473,7 +5588,7 @@ function loop() {
   requestAnimationFrame(loop);
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); perfFrame(now - last); last = now;
   if (gamePaused()) { if (engG) engG.gain.value = 0; if ((mmT += dt) > .1) { mmT = 0; drawBigMap(); if ($('menu').classList.contains('open')) pmInfoText(); } composer.render(0); return; } // paused: the world stands still until the menu or map is closed
-  windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(5); updateLife(dt); updateTrain(dt); updateRoadLife(dt); updateSignals(dt); updateSpecials(dt); updateBus(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt);
+  windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(5); updateLife(dt); updateTrain(dt); updateRoadLife(dt); updateTaxi(dt); updateSignals(dt); updateSpecials(dt); updateBus(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt);
   if (eng) { // a 5-speed gearbox: revs climb in each gear, drop on the upshift
     const sp = Math.abs(bus.v), TOP = [0, 3, 6.5, 11, 16.5, 99].map(t => t * VP.vmax / 25); let g = bus.gear || 1; if (sp > TOP[g] && g < 5) { g++; bus.shift = .35; } else if (g > 1 && sp < TOP[g - 1] * .8) g--; bus.gear = g; bus.shift = Math.max(0, (bus.shift || 0) - dt);
     const lo = TOP[g - 1], hi = Math.min(TOP[g], VP.vmax), rev = clamp((sp - lo) / (hi - lo || 1), 0, 1); const thr = keys.KeyW || touch.g || (bus.auto && bus.v > .3 && bus.acc > 0);
