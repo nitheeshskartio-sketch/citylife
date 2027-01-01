@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101o'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101p'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1675,7 +1675,7 @@ function driveBicycle(v, cx, cz, th, ahead, dt) {
   v.sa = (v.sa || 0) + clamp(want - (v.sa || 0), -1.8 * dt, 1.8 * dt); // a driver turns the wheel at a human speed
   const fx = Math.sin(v.rh), fz = Math.cos(v.rh), mx = v.bx + fx * wb / 2, mz = v.bz + fz * wb / 2;
   const lag = (cx - mx) * fx + (cz - mz) * fz; // how far the body is behind (or ahead of) where it should be along the lane
-  const vd = Math.max(0, v.speed + clamp(lag * 1.2, -v.speed * .6 - .2, 2)); // never backwards: a vehicle ahead of its slot just slows
+  const vd = v.hold ? 0 : Math.max(0, v.speed + clamp(lag * 1.2, -v.speed * .6 - .2, 2)); // never backwards: a vehicle ahead of its slot just slows
   v.rh += vd / wb * Math.tan(v.sa) * dt; v.bx += Math.sin(v.rh) * vd * dt; v.bz += Math.cos(v.rh) * vd * dt;
   v.rx = v.bx + Math.sin(v.rh) * wb / 2; v.rz = v.bz + Math.cos(v.rh) * wb / 2; v.vd = vd; }
 const locals = []; let localEnds = null; // scooters, autos, cars and goods carriers on the inner roads and lanes around the bus
@@ -2332,7 +2332,9 @@ function updateTraffic(dt) {
     // real steering: a bicycle model. The rear axle only ever rolls forward along the body, the front wheels steer
     // towards a point a little ahead on the lane (pure pursuit), with a steering lock and a steering speed, so nothing slides sideways or creeps backwards
     const wb = v.wb || (v.wb = v.t === 'bus' ? 6.2 : v.t === 'auto' ? 1.9 : v.t === 'scooter' ? 1.2 : 2.6);
+    const wasKn = !!v.kn; v.hold = v.dead;
     driveBicycle(v, v.x, v.z, v.th, (ds) => lanePoint(v, v.s + ds), dt);
+    if (wasKn && !v.kn && Math.abs(wrapA(v.rh - v.th)) > .6) v.dead = true; // knocked crooked across the road: it stays put (the driver shaken) and is replaced out of sight, never driving off sideways to find its lane
     let rx = v.rx, rz = v.rz;
     // never drive into anything: if the drawn pose now overlaps a vehicle it did not overlap before, undo this step and stop
     if (!v.kn && rs && rs[0] !== undefined) for (const o of all) { if (o === v) continue; const Q = poseOf(o); if (Math.abs(Q.x - rx) > 15 || Math.abs(Q.z - rz) > 15) continue;
@@ -3275,7 +3277,7 @@ function buildBusySpots() {
       for (let d = 2; d < L - 2; d += 2.2) { const [x, z, tx, tz] = along(r.p, r.c, d); if (Math.hypot(x - s.x, z - s.z) > s.r) continue;
         for (const sd of [-1, 1]) { const o = r.w / 2 + .9, px = x - tz * o * sd, pz = z + tx * o * sd, h = Math.atan2(tx, tz); if (!freeSpot(px, pz, .2)) continue; const roll = rnd();
           if (roll < .5) { if (parked.length - nBike0 > 220 || Math.hypot(px - s.x, pz - s.z) > s.r * .75 || pgrid.has(pk(px, pz))) continue; pgrid.add(pk(px, pz)); parked.push([px, pz, h + (rnd() < .5 ? 1.25 : -1.25) + (rnd() - .5) * .3, pick([0xc0392b, 0x1f3a93, 0xf2f2f2, 0x111111, 0x7f8c8d, 0xe67e22, 0x16a085])]); } // scooters and bikes, slanted to the kerb
-          else if (roll < .6 && cars.length < 28) { const o2 = r.w / 2 + 1.3, cx = x - tz * o2 * sd, cz = z + tx * o2 * sd; if (freeSpot(cx, cz, .1) && !cars.some(q => Math.hypot(q[0] - cx, q[1] - cz) < 5) && !pgrid.has(pk(cx, cz))) cars.push([cx, cz, h + (sd > 0 ? 0 : Math.PI), rnd() < .45 ? 'auto' : 'car']); }
+          else if (roll < .6 && cars.length < 28) { const o2 = r.w / 2 + 1.3, cx = x - tz * o2 * sd, cz = z + tx * o2 * sd; if (freeSpot(cx, cz, .1) && !onCarriage(cx, cz, .9) && !onCarriage(cx + tx * 2, cz + tz * 2, .9) && !onCarriage(cx - tx * 2, cz - tz * 2, .9) && !cars.some(q => Math.hypot(q[0] - cx, q[1] - cz) < 5) && !pgrid.has(pk(cx, cz))) cars.push([cx, cz, h + (sd > 0 ? 0 : Math.PI), rnd() < .45 ? 'auto' : 'car']); }
           else if (roll < .72 && stalls.length < 70) { const o3 = r.w / 2 + 2.6, sx = x - tz * o3 * sd, sz = z + tx * o3 * sd; if (freeSpot(sx, sz, .4) && !stalls.some(q => Math.hypot(q[0] - sx, q[1] - sz) < 4)) stalls.push([sx, sz, h + (sd > 0 ? Math.PI / 2 : -Math.PI / 2), s.beach ? Math.floor(rnd() * 5) : [0, 1, 3, 4][Math.floor(rnd() * 4)]]); } } } }
     // the crowd: on the sand and open ground of a beach, round the stalls elsewhere
     const n = s.beach ? 260 : 140, test = (x, z) => freeSpot(x, z, 1);
@@ -3352,11 +3354,15 @@ function buildPlaceThemes() {
   anchors.sort((a, b) => PRI.indexOf(a.th) - PRI.indexOf(b.th) || b.A - a.A);
   const CAP = { hospital: 10, clinic: 14, school: 34, college: 12, office: 14, hotel: 10, cinema: 8, police: 8, fire: 3, rail: 3, busst: 5, market: 8, temple: 40, church: 24, mosque: 24 }, cnt = {}, used = [];
   let nVeh = 0; const VCAP = 64;
-  const park = (mk, x, z, h, r, when) => { if (nVeh >= VCAP || !freeSpot(x, z, .2) || vehs.some(q => Math.hypot(q[0] - x, q[1] - z) < r + q[2])) return false;
+  let here = null; // the road the current place fronts: parked vehicles line up along it where they stand, not along a straight line off one segment
+  const clearOfLanes = (x, z, h, r) => { const fx = Math.sin(h), fz = Math.cos(h); for (const a of [-r * .85, 0, r * .85]) if (onCarriage(x + fx * a, z + fz * a, .35)) return false; return true; };
+  const park = (mk, x, z, h, r, when) => { if (nVeh >= VCAP || !isFinite(x) || !freeSpot(x, z, .2) || vehs.some(q => Math.hypot(q[0] - x, q[1] - z) < r + q[2])) return false;
+    if (here) { const q = roadSegsNear(x, z, 25, 6).find(c => c.ri === here.ri); if (q) h += wrapA(Math.atan2(q.tx, q.tz) - here.hR); } // turn with the road's bend at this spot
+    if (!clearOfLanes(x, z, h, r)) return false; // never standing in a carriageway (this road's, or another's at a junction)
     const g = mk(); g.position.set(x, 0, z); g.rotation.y = h; root.add(g); addObs(x, z, r, 'C'); vehs.push([x, z, r, (mk.name || String(mk).replace(/[^a-zA-Z]/g, '').slice(0, 24))]); nVeh++; themeVeh.push({ g, x, z, when }); return true; };
-  const bikes = (when, x, z, h) => { if (!freeSpot(x, z, .1)) return; let L = bikeSets.get(when); if (!L) bikeSets.set(when, L = []); L.push([x, z, h, pick([0xc0392b, 0x1f3a93, 0xf2f2f2, 0x111111, 0x7f8c8d, 0xe67e22])]); };
+  const bikes = (when, x, z, h) => { if (!isFinite(x) || !freeSpot(x, z, .1) || onCarriage(x, z, .3)) return; let L = bikeSets.get(when); if (!L) bikeSets.set(when, L = []); L.push([x, z, h, pick([0xc0392b, 0x1f3a93, 0xf2f2f2, 0x111111, 0x7f8c8d, 0xe67e22])]); };
   const ppl = (x, z, r0, r1, n, col, when, lx, lz) => { for (const [px, pz] of scatter(x, z, r0, r1, n, (qx, qz) => freeSpot(qx, qz, .5))) crowd(when).push([px, pz, lx === undefined ? rnd() * 6.28 : Math.atan2(lx - px, lz - pz), typeof col === 'function' ? col() : col]); };
-  const put = (k, x, z, h, r = .9) => { if (!freeSpot(x, z, .3) || inst[k].some(q => Math.hypot(q[0] - x, q[1] - z) < 2.2)) return false; inst[k].push([x, z, h]); if (r) addObs(x, z, r, 'M'); return true; };
+  const put = (k, x, z, h, r = .9) => { if (!isFinite(x) || !freeSpot(x, z, .3) || onCarriage(x, z, .3) || inst[k].some(q => Math.hypot(q[0] - x, q[1] - z) < 2.2)) return false; inst[k].push([x, z, h]); if (r) addObs(x, z, r, 'M'); return true; };
   // when each crowd is out (hours of the game clock; some only on school days, Fridays or Sundays)
   const W = { day: [6.5, 21.5], night: [[21.5, 24], [0, 6.5]], all: [0, 24], schoolGate: h => !isSunday() && ((h > 8.2 && h < 9.5) || (h > 15.4 && h < 16.6)), schoolIn: h => !isSunday() && h >= 9.5 && h <= 15.4,
     college: h => !isSunday() && h > 8.5 && h < 17.2, office: h => !isSunday() && h > 9.8 && h < 17.2, temple: [[5, 11], [17, 20.5]], sunday: h => isSunday() && h > 7 && h < 11, friday: h => CLOCK.day === 5 && h > 12.2 && h < 14.2,
@@ -3366,7 +3372,10 @@ function buildPlaceThemes() {
     let fx, fz; if (a.p) { const fr = frontOf(a.p, a.cx, a.cz); if (!fr) continue; fx = fr[0]; fz = fr[1]; } else { const s = roadSegsNear(a.cx, a.cz, 80, 1)[0]; if (!s) continue; fx = s.px; fz = s.pz; }
     const S = roadSegsNear(fx, fz, 15, 1)[0]; if (!S || roadsP[S.ri].br) continue; const rw = roadsP[S.ri].w, tx = S.tx, tz = S.tz;
     let nx = -tz, nz = tx; if (nx * (a.cx - S.px) + nz * (a.cz - S.pz) < 0) { nx = -nx; nz = -nz; }
-    const at = (u, o) => [S.px + tx * u + nx * (rw / 2 + o), S.pz + tz * u + nz * (rw / 2 + o)], hR = Math.atan2(tx, tz), hOut = Math.atan2(-nx, -nz), [gx, gz] = at(0, 3);
+    const RR = roadsP[S.ri], RL = RR.c[RR.c.length - 1], sS = RR.c[S.k] + Math.hypot(S.px - RR.p[S.k][0], S.pz - RR.p[S.k][1]);
+    const at = (u, o) => { const ss = sS + u; if (ss < 2 || ss > RL - 2) return [NaN, NaN]; // past the end of this road (into a junction or another road): no spot
+      const [x, z, qx, qz] = along(RR.p, RR.c, ss); let mx = -qz, mz = qx; if (mx * nx + mz * nz < 0) { mx = -mx; mz = -mz; } return [x + mx * (rw / 2 + o), z + mz * (rw / 2 + o)]; };
+    const hR = Math.atan2(tx, tz), hOut = Math.atan2(-nx, -nz), [gx, gz] = at(0, 3); here = { ri: S.ri, hR };
     const near = (mk, u, o, h, r, when) => { for (const du of [0, 3, -3, 6, -6, 10, -10, 15, -15, 21, -21]) for (const doff of [0, 2.5, 5.5]) if (park(mk, ...at(u + du, o + doff), h, r, when)) return true; return false; };
     const lx = a.p ? a.cx : gx + nx * 20, lz = a.p ? a.cz : gz + nz * 20, R = Math.sqrt(a.A / Math.PI);
     seed = tseed(Math.round(a.cx), Math.round(a.cz), 9191); cnt[th] = (cnt[th] || 0) + 1; used.push({ th, x: a.cx, z: a.cz, gx, gz, h: hOut });
@@ -3889,7 +3898,7 @@ function buildParking() {
     for (const sd of [1, -1]) for (let s = 16 + rnd() * gapM; s < L - 16; s += gapM * (.5 + rnd())) { if (nearJ(r, s, L)) continue; const [x, z, tx, tz] = along(r.p, r.c, s), o = Math.max(r.w, 7) / 2 + .45, px = x + tz * o * sd, pz = z - tx * o * sd;
       const h = Math.atan2(tx, tz) + (sd > 0 ? 0 : Math.PI); // on the left, facing the way traffic goes on that side
       if (!clearOf(px, pz, 2.4) || inBuilding(px, pz) || inBuilding(px + tz * 1.2 * sd, pz - tx * 1.2 * sd) || inWaterAt(px, pz) || onDeckRoad(px, pz, 2)) continue;
-      let bad = false; for (const a of [-2.4, 0, 2.4]) { const qx = px + Math.sin(h) * a, qz = pz + Math.cos(h) * a; if (inBuilding(qx, qz) || obsAt(qx, qz, .6)) { bad = true; break; } } if (bad) continue;
+      let bad = false; for (const a of [-2.4, 0, 2.4]) { const qx = px + Math.sin(h) * a, qz = pz + Math.cos(h) * a; if (inBuilding(qx, qz) || obsAt(qx, qz, .6) || onCarriage(qx, qz, .2)) { bad = true; break; } } if (bad) continue; // ends of the car clear of every lane, a bend's included
       put(Math.floor(rnd() * 3), px, pz, h + (rnd() - .5) * .05); } }
   // cars inside the gates of the bigger houses
   let nH = 0; for (const b of D.buildings) { if (b[1] !== 0 || nH > 160) continue; const p = V(b[3]); if (p.length < 3) continue; const A = Math.abs(area(p)); if (A < 110 || rnd() > (urban ? .22 : .1)) continue;
