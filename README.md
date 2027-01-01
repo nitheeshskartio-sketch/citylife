@@ -65,7 +65,8 @@ tilt-shift blur, and last a little sharpness. When it runs smoothly again for a 
 | P | Autopilot |
 | N | Move the clock forward |
 | K | Weather (clear, cloudy, monsoon) |
-| L | Place labels |
+| L | Headlights: on, bright, off |
+| O | Place labels |
 | U | Sound on / off |
 | V | Change vehicle: bus, car, SUV, autorickshaw, bike, lorry |
 | M (or G) | Map of the whole city: search or tap a place, then Directions or Teleport |

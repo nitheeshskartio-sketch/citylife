@@ -180,14 +180,14 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
   <div id="pmBody">
     <section data-sec="veh"><h3>Vehicle</h3><p class="sub">Each keeps its own damage</p><div class="row" id="vehs"></div></section>
     <section data-sec="cam"><h3>Camera</h3><div class="row" id="cams"></div></section>
-    <section data-sec="drive"><h3>Driving</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bReset">Reset &amp; repair</button></div></section>
+    <section data-sec="drive"><h3>Driving</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bLights">Lights: on</button><button id="bReset">Reset &amp; repair</button></div></section>
     <section data-sec="time"><h3>Time &amp; weather</h3><div id="clkp"></div><div class="row"><button id="bTime">Day</button><button id="bRate">1 min/s</button><button id="bWx">Clear</button></div></section>
     <section data-sec="view"><h3>Display</h3><div class="row"><button id="bTilt">Toy lens</button><button id="bLbl">Labels</button></div></section>
     <section data-sec="keys"><h3>Controls</h3>
       <div id="help">
         <p><kbd>W</kbd><kbd>S</kbd> drive / brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake</p>
         <p><kbd>H</kbd> horn · <kbd>E</kbd> doors · <kbd>P</kbd> autopilot · <kbd>R</kbd> repair &amp; reset</p>
-        <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> labels · <kbd>T</kbd> toy lens · <kbd>U</kbd> sound</p>
+        <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> lights (on · bright · off) · <kbd>O</kbd> labels · <kbd>T</kbd> toy lens · <kbd>U</kbd> sound</p>
         <p><kbd>N</kbd> skip ahead in time · <kbd>B</kbd> clock speed · <kbd>K</kbd> weather</p>
         <p><kbd>V</kbd> change vehicle · <kbd>M</kbd> map &amp; directions · <kbd>Esc</kbd> pause / back</p>
         <p>In driver view, drag to look around.</p>
@@ -199,7 +199,7 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 <div id="dash">
   <div id="spd" class="panel"><b id="kmh">0</b><span>km/h</span></div>
   <div id="stopbox" class="panel"><div class="k" id="stoplabel">Next stop</div><div id="nstop">—</div><div class="k" id="doorst">Doors closed</div><div class="k" id="sigst"></div></div>
-  <div id="stats" class="panel"><span hidden>On board <b id="pax">0</b> · <b id="fare">₹0</b> · <b id="rate">★ 5.0</b></span>Damage <b id="dmg">0%</b><div id="dmgtrack"><div id="dmgbar"></div></div></div>
+  <div id="stats" class="panel" hidden style="display:none"><span hidden>On board <b id="pax">0</b> · <b id="fare">₹0</b> · <b id="rate">★ 5.0</b></span>Damage <b id="dmg">0%</b><div id="dmgtrack"><div id="dmgbar"></div></div></div>
 </div>
 <div id="toast" class="panel"></div>
 <div id="bigmap" hidden><canvas id="bm"></canvas>
@@ -213,6 +213,6 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 </div>
 <div id="nav" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
 <div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button></div>
-<script type="module" src="game.js?v=20270101i"></script>
+<script type="module" src="game.js?v=20270101j"></script>
 </body>
 </html>

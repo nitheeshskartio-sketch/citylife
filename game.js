@@ -303,7 +303,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101i'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101j'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -3974,8 +3974,7 @@ function setVehicle(k) {
   if (pvMesh) { busG.remove(pvMesh); pvMesh = null; }
   for (const o of busKids.concat(decals)) o.visible = v.k === 'bus'; // the bus's dents and cracks go with it
   if (v.make) { pvMesh = v.make(); pvMesh.traverse(o => { if (o.isMesh) o.castShadow = o.material !== clearMat && !(o.material && o.material.map); }); busG.add(pvMesh); }
-  VP = v; headL.position.set(0, v.k === 'scooter' ? 1.1 : 1, v.len / 2); headL.target.position.set(0, -1, v.len / 2 + 25);
-  busBeam.position.z = v.len / 2 + 11.5 - 17; busBeam.scale.x = clamp(v.hw / 1.25, .45, 1);
+  VP = v; setLights(lightMode);
   $('stopbox').style.display = v.k === 'bus' ? '' : 'none'; $('bDoor').style.display = v.k === 'bus' ? '' : 'none';
   document.querySelectorAll('#vehs button').forEach(b => b.classList.toggle('on', b.dataset.k === v.k));
   if (busHits(bus.x, bus.z, bus.h)) placeOnNearestRoad(); // a bigger vehicle may not fit where the small one stood
@@ -4008,7 +4007,7 @@ function buildBus() {
   for (const [x, z, ww] of [[1.06, 3.7, .3], [-1.06, 3.7, .3], [1.06, -3.4, .42], [-1.06, -3.4, .42]]) {
     const piv = new THREE.Group(); piv.position.set(x, .52, z); const wk = kit(); addWheel(wk, 0, 0, 0, .52, ww, true); const w = assemble(wk); piv.add(w); busG.add(piv); busWheels.push({ piv, w, front: z > 0 });
   }
-  headL = new THREE.SpotLight(0xfff2cc, 0, 9, .62, .45, 1); headL.position.set(0, 1, 5.6); headL.target.position.set(0, -1, 30); busG.add(headL, headL.target); /* fades out about 55 m ahead (world units are miniature) */
+  headL = new THREE.SpotLight(0xfff2cc, 0, 9, .62, .6, 0); /* decay 0: even light over the beam's reach (fading out at its end), so a wall right in front isn't blown out white */ headL.position.set(0, 1, 5.6); headL.target.position.set(0, -1, 30); busG.add(headL, headL.target); /* fades out about 55 m ahead (world units are miniature) */
   busBeam = beamMesh(3.6, 26, 17); busG.add(busBeam); // the beam's pool on the road, for the far end the spotlight's falloff doesn't reach
   busG.traverse(o => { if (o.isMesh && o !== busGlass) o.castShadow = true; });
   // start at East Fort, facing north along MG Road
@@ -4583,9 +4582,9 @@ function applyClock(force) {
   sun.color.copy(L.sun); if (lightning <= 0) hemi.intensity = L.hi; hemi.color.copy(L.hs);
   const em = L.em; tIdx = em > .7 ? 2 : em > .15 ? 1 : 0;
   if (bldMat) { bldMat.emissiveIntensity = em * .6; shopMat.emissiveIntensity = em * .55 * (h > 8 && h < 21.5 ? 1 : .25); if (shopMat2) shopMat2.emissiveIntensity = shopMat.emissiveIntensity; bulbMat.emissiveIntensity = em * 2; }
-  headL.intensity = em * 28; lampHeadMat.emissiveIntensity = clamp((em - .15) / .6, 0, 1) * 3.2; poolMat.opacity = clamp((em - .15) / .6, 0, 1); beamMat.opacity = clamp((em - .1) / .6, 0, 1) * .9; if (adMat) adMat.emissiveIntensity = em * .16;
+  curEm = em; setLights(lightMode); lampHeadMat.emissiveIntensity = clamp((em - .15) / .6, 0, 1) * 3.2; poolMat.opacity = clamp((em - .15) / .6, 0, 1); beamMat.opacity = clamp((em - .1) / .6, 0, 1) * .75; if (adMat) adMat.emissiveIntensity = em * .16;
   scene.environment = ENVS[tIdx]; const ei = 1 - em * .75; for (const [m, b] of envMats) m.envMapIntensity = b * ei;
-  headMat.emissiveIntensity = .3 + em * 2.9; tailIdle = .3 + em * .9; bloom.strength = .35 + em * .55;
+  headMat.emissiveIntensity = .3 + em * 2.9; tailIdle = .3 + em * .9; bloom.strength = .35 + em * .35;
   // how many vehicles, buses and walkers are out at this hour (Sunday is quieter, fewer buses)
   const sun_ = isSunday() ? .65 : 1, tr = dayProf(h, TRAFFIC) * sun_ * PERF.traffic[PERF.lvl], bu = dayProf(h, BUSES) * (isSunday() ? .7 : 1) * Math.max(.6, PERF.traffic[PERF.lvl]), wk = dayProf(h, WALK) * (isSunday() ? .8 : 1) * PERF.walk[PERF.lvl]; // the cut-back thins traffic and walkers (buses least), only out of sight
   vehicles.forEach(v => { v.rank ??= rnd(); const want = v.t === 'cow' ? !(h > 6.5 && h < 18) : v.t === 'ambulance' ? false : v.t === 'schoolvan' ? isSunday() || !((h > 7.2 && h < 9.6) || (h > 15.2 && h < 17.6)) : v.rank > (v.t === 'bus' ? bu : tr); /* ambulances run round the clock, school vans in school hours */ if (want !== !!v.sleep && (force || farFromView(v.rx ?? v.x, v.rz ?? v.z))) v.sleep = want; });
@@ -4912,7 +4911,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyN') jumpClock();
   if (e.code === 'KeyB') cycleRate();
   if (e.code === 'KeyT') toggleTilt();
-  if (e.code === 'KeyL') toggleLabels();
+  if (e.code === 'KeyL' && !e.repeat) setLights((lightMode + 1) % 3);
+  if (e.code === 'KeyO') toggleLabels();
   if (e.code === 'KeyU') { muted = !muted; if (ac) muted ? ac.suspend() : ac.resume(); toast(muted ? 'Sound off' : 'Sound on'); }
   if (e.code === 'KeyR') repairBus();
   if (e.code === 'KeyV') setVehicle(VEHS[(VEHS.indexOf(VP) + 1) % VEHS.length].k);
@@ -4923,9 +4923,17 @@ addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyH') ho
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; hornOn(false); });
 function toggleAuto() { bus.auto = !bus.auto; $('bAuto').classList.toggle('on', bus.auto); if (bus.auto) { bus.served.clear(); const pr = projectD(bus.x, bus.z, bus.rdir); if (pr.d > 20) resetBus(pr.s); } toast(bus.auto ? 'Autopilot on — sit back and enjoy the ride' : 'You are driving'); }
 function toggleTilt() { if (tiltAuto) { tiltAuto = false; tilt = true; } else if (tilt) tilt = false; else { tiltAuto = true; tilt = true; } $('bTilt').textContent = tiltAuto ? 'Toy lens: auto' : tilt ? 'Toy lens: on' : 'Toy lens: off'; $('bTilt').classList.toggle('on', tilt && !tiltAuto); }
+// your own headlights: L goes on (dipped) -> bright (main beam, reaching further and aimed higher) -> off -> on; they show from dusk
+let lightMode = 1, curEm = 0;
+function setLights(m) { lightMode = m; if (!headL || !VP) return; const hi = m === 2, on = m > 0, y0 = VP.k === 'scooter' ? 1.1 : 1;
+  headL.position.set(0, y0, VP.len / 2); headL.target.position.set(0, hi ? -.35 : -1.2, VP.len / 2 + 25);
+  headL.distance = hi ? 14 : 8; headL.angle = hi ? .5 : .62; headL.intensity = on ? curEm * (hi ? 6 : 4.5) : 0;
+  busBeam.visible = on; busBeam.position.z = VP.len / 2 + 11.5 - 17; busBeam.scale.set(clamp(VP.hw / 1.25, .45, 1), 1, hi ? 1.35 : 1);
+  const b = $('bLights'); if (b) { b.textContent = 'Lights: ' + ['off', 'on', 'bright'][m]; b.classList.toggle('on', on); } }
 function toggleLabels() { showLabels = !showLabels; labels.forEach(l => l.visible = showLabels && camMode >= 4); $('bLbl').classList.toggle('on', showLabels); }
 $('bAuto').onclick = () => { audio(); toggleAuto(); };
 $('bReset').onclick = () => { audio(); repairBus(); };
+$('bLights').onclick = () => setLights((lightMode + 1) % 3);
 $('bDoor').onclick = () => { audio(); setDoor(!bus.doorOpen); };
 $('bTime').onclick = jumpClock; $('bRate').onclick = cycleRate;
 $('bWx').onclick = () => setWeather((wxIdx + 1) % 3);
