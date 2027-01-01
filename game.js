@@ -60,6 +60,28 @@ function setupTerrain() { // called once the area's map file is in, before anyth
   for (let j = 0; j < nz; j++) { const gz = j / f, j0 = Math.min(t.nz - 2, Math.floor(gz)), fz = gz - j0;
     for (let i = 0; i < nx; i++) { const gx = i / f, i0 = Math.min(t.nx - 2, Math.floor(gx)), fx = gx - i0, k = j0 * t.nx + i0;
       a[j * nx + i] = (a0[k] * (1 - fx) + a0[k + 1] * fx) * (1 - fz) + (a0[k + t.nx] * (1 - fx) + a0[k + t.nx + 1] * fx) * fz; } }
+  if (D.sea && D.sea.length || D.cliffs && D.cliffs.length) { // the coast (Varkala): the sea flat at sea level, a beach sloping up out of it, and the
+    // mapped cliffs cut as sheer red faces from the plateau down to the beach (the 20 m height grid alone smooths them into a slope)
+    const SEA = -(t.base || 0), sea = new Uint8Array(n), dist = new Float32Array(n).fill(1e9), src = a.slice();
+    for (const f of D.sea || []) { const p = V(f); for (let j = 0; j < nz; j++) { const z = t.z0 + j * d, xs = [];
+      for (let k = 0; k < p.length; k++) { const A = p[k], B = p[(k + 1) % p.length]; if ((A[1] > z) !== (B[1] > z)) xs.push(A[0] + (z - A[1]) / (B[1] - A[1]) * (B[0] - A[0])); }
+      xs.sort((u, v) => u - v); for (let k = 0; k + 1 < xs.length; k += 2) for (let i = Math.max(0, Math.ceil((xs[k] - t.x0) / d)); i <= Math.min(nx - 1, Math.floor((xs[k + 1] - t.x0) / d)); i++) sea[j * nx + i] = 1; } }
+    for (let i = 0; i < n; i++) if (sea[i] || src[i] <= SEA + .3) { sea[i] = 1; dist[i] = 0; a[i] = SEA - .6; }
+    const dg = d * Math.SQRT2; // distance from the water's edge, two chamfer passes
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (i) dist[k] = Math.min(dist[k], dist[k - 1] + d); if (j) { dist[k] = Math.min(dist[k], dist[k - nx] + d); if (i) dist[k] = Math.min(dist[k], dist[k - nx - 1] + dg); if (i < nx - 1) dist[k] = Math.min(dist[k], dist[k - nx + 1] + dg); } }
+    for (let j = nz - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) { const k = j * nx + i; if (i < nx - 1) dist[k] = Math.min(dist[k], dist[k + 1] + d); if (j < nz - 1) { dist[k] = Math.min(dist[k], dist[k + nx] + d); if (i < nx - 1) dist[k] = Math.min(dist[k], dist[k + nx + 1] + dg); if (i) dist[k] = Math.min(dist[k], dist[k + nx - 1] + dg); } }
+    for (let i = 0; i < n; i++) if (!sea[i] && dist[i] < 60) a[i] = Math.min(a[i], SEA + .5 + dist[i] * .06 + Math.max(0, dist[i] - 30) * .5); // the beach: a shallow slope for 30 m, then the land again
+    const H0 = (x, z) => src[clamp(Math.round((z - t.z0) / d), 0, nz - 1) * nx + clamp(Math.round((x - t.x0) / d), 0, nx - 1)];
+    const best = new Float32Array(n).fill(1e9), sgn = new Float32Array(n), top = new Float32Array(n);
+    for (const f of D.cliffs || []) { const p = V(f), c = cumul(p), L = c[c.length - 1]; if (L < 10) continue;
+      for (let k = 0, ns = Math.ceil(L / 4); k <= ns; k++) { const q = along(p, c, L * k / ns), q2 = along(p, c, Math.min(L, L * k / ns + 2)), q1 = along(p, c, Math.max(0, L * k / ns - 2)), tl = Math.hypot(q2[0] - q1[0], q2[1] - q1[1]) || 1;
+        let nxv = -(q2[1] - q1[1]) / tl, nzv = (q2[0] - q1[0]) / tl; if (H0(q[0] + nxv * 30, q[1] + nzv * 30) < H0(q[0] - nxv * 30, q[1] - nzv * 30)) { nxv = -nxv; nzv = -nzv; } // the normal points inland
+        const T_ = Math.max(SEA + 8, H0(q[0] + nxv * 45, q[1] + nzv * 45), H0(q[0] + nxv * 25, q[1] + nzv * 25)), R = 45;
+        for (let j = Math.max(0, Math.floor((q[1] - R - t.z0) / d)); j <= Math.min(nz - 1, Math.ceil((q[1] + R - t.z0) / d)); j++) for (let i = Math.max(0, Math.floor((q[0] - R - t.x0) / d)); i <= Math.min(nx - 1, Math.ceil((q[0] + R - t.x0) / d)); i++) {
+          const dx = t.x0 + i * d - q[0], dz = t.z0 + j * d - q[1], dd = Math.hypot(dx, dz), id = j * nx + i; if (dd < best[id]) { best[id] = dd; sgn[id] = dx * nxv + dz * nzv; top[id] = T_; } } } }
+    for (let i = 0; i < n; i++) if (best[i] < 45 && !sea[i]) { const sd = sgn[i];
+      if (sd > 1.5) { const w = sd < 30 ? 1 : 1 - (sd - 30) / 15; a[i] = Math.max(a[i], a[i] * (1 - w) + top[i] * w); } // the plateau runs level right to the edge
+      else a[i] = Math.min(a[i], SEA + 1 + Math.max(0, -sd) * .04); } } // the foot: the beach
   { // roads are cut into the hillside: level across, the slope eased along them, blending back into the hill beyond
     const src = a.slice(), H0 = (x, z) => { const gx = clamp((x - t.x0) / d, 0, nx - 1.001), gz = clamp((z - t.z0) / d, 0, nz - 1.001), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, k = j * nx + i; return (src[k] * (1 - fx) + src[k + 1] * fx) * (1 - fz) + (src[k + nx] * (1 - fx) + src[k + nx + 1] * fx) * fz; };
     const best = new Float32Array(n).fill(1e9), tgt = new Float32Array(n), wt = new Float32Array(n);
@@ -72,7 +94,7 @@ function setupTerrain() { // called once the area's map file is in, before anyth
           if (dd < best[id]) { best[id] = dd; tgt[id] = sm[k]; wt[id] = dd < R0 ? 1 : dd > R1 ? 0 : 1 - (dd - R0) / (R1 - R0); } } } }
     for (let i = 0; i < n; i++) if (wt[i] > 0) { const w = wt[i] * wt[i] * (3 - 2 * wt[i]); a[i] = a[i] * (1 - w) + tgt[i] * w; } }
   let lo = 1e9, hi = -1e9; for (let i = 0; i < n; i++) { lo = Math.min(lo, a[i]); hi = Math.max(hi, a[i]); }
-  TERR = { x0: t.x0, z0: t.z0, d, nx, nz, h: a, lo, hi, base: t.base || 0 };
+  TERR = { x0: t.x0, z0: t.z0, d, nx, nz, h: a, lo, hi, base: t.base || 0 }; TERR.lowland = hi + TERR.base < 150; // the coast (Varkala): no hill forest, no big game
   const tex = new THREE.DataTexture(a, nx, nz, THREE.RedFormat, THREE.FloatType); tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.needsUpdate = true;
   terrU.uTerrT.value[0] = tex; terrU.uTerrB.value.set(t.x0, t.z0, d, S); terrU.uTerrN.value.set(nx, nz, 1, 0); }
 function terrH(x, z) { // ground height (m) at a map point, as the shaders see it
@@ -281,7 +303,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101h'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101i'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -441,7 +463,8 @@ function buildHillLife() {
   for (let z = bz0; z < bz1; z += 18) for (let x = bx0; x < bx1; x += 18) {
     const dRoad = nearRd(x, z, 120) ? 0 : nearRd(x, z, 400) ? 1 : 2; if (dRoad === 2 && ((x - bx0) / 18 + (z - bz0) / 18) % 3) continue; // far from the road: sparser but bigger
     const px = x + (rnd() - .5) * 14, pz = z + (rnd() - .5) * 14; if (!clear(px, pz)) continue; const a = alt(px, pz), sc = dRoad === 2 ? 1.7 : 1;
-    if (a < 260) { const r = rnd(); if (r < .45) put(2, px, pz, .9 + rnd() * .2); else if (r < .7) put(3, px, pz, .9); else if (r < .85) put(1, px, pz, sc); }
+    if (TERR.lowland) { const r = rnd(); if (a < 3) continue; if (r < .5) put(3, px, pz, .9 + rnd() * .3); else if (r < .62) put(1, px, pz, sc * .8); }
+    else if (a < 260) { const r = rnd(); if (r < .45) put(2, px, pz, .9 + rnd() * .2); else if (r < .7) put(3, px, pz, .9); else if (r < .85) put(1, px, pz, sc); }
     else if (a < 820) { const r = rnd(); if (r < .3) put(0, px, pz, sc * (1 + rnd() * .5)); else put(1, px, pz, sc * (.8 + rnd() * .5)); if (dRoad < 2) { const qx = px + 7 + rnd() * 3, qz = pz - 6 + rnd() * 3; if (clear(qx, qz)) put(rnd() < .25 ? 0 : 1, qx, qz, .9); } }
     else { const fold = terrH(px, pz) < (terrH(px + 60, pz) + terrH(px - 60, pz) + terrH(px, pz + 60) + terrH(px, pz - 60)) / 4 - 4; if (fold) { put(4, px, pz, sc * 1.2); if (rnd() < .7) put(4, px + 7, pz + 4, sc); } else if (rnd() < .03) put(1, px, pz, .8); } }
   forestGrid = fg;
@@ -482,6 +505,28 @@ function buildHillLife() {
     const bxp = sx - Math.cos(th) * side, bzp = sz + Math.sin(th) * side, g = new THREE.Group(), pl = new THREE.Mesh(new THREE.PlaneGeometry(1.4, .7), new THREE.MeshLambertMaterial({ map: nb, side: THREE.DoubleSide })); pl.position.y = 1.9; g.add(pl);
     const ps = new THREE.Mesh(new THREE.BoxGeometry(.09, 1.9, .09), post); ps.position.y = .95; g.add(ps); g.position.set(bxp, 0, bzp); g.rotation.y = th + Math.PI; root.add(g); }
 }
+// dam walls (Neyyar): a masonry wall along the crest line with a level top and a road on it, the downstream face battered;
+// (sea cliffs are cut into the ground itself, in setupTerrain). The wall stands on the height grid, so its heights are given
+// relative to the ground under each vertex.
+function buildDamsAndCliffs() {
+  const gb = new GB(), cw = C(0xc9c3b4), cd = C(0xa59e8e), top = C(0x77736c);
+  const dens = (p, st) => { const out = []; for (let i = 0; i + 1 < p.length; i++) { const a = p[i], b = p[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / st)); for (let k = 0; k < n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } out.push(p[p.length - 1]); return out; };
+  for (const f of D.dams || []) { let q = V(f); if (q.length < 2) continue;
+    if (q.length > 3 && Math.hypot(q[0][0] - q[q.length - 1][0], q[0][1] - q[q.length - 1][1]) < 1) { let A = q[0], B = q[1], bd = 0; for (const u of q) for (const w of q) { const d = Math.hypot(u[0] - w[0], u[1] - w[1]); if (d > bd) { bd = d; A = u; B = w; } } q = [A, B]; } // mapped as an outline: its long axis is the crest
+    const p = dens(q, 4);
+    let crest = -1e9, dn = 0; for (let i = 0; i < p.length; i++) { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L;
+      const h1 = terrH(p[i][0] + nx * 30, p[i][1] + nz * 30), h2 = terrH(p[i][0] - nx * 30, p[i][1] - nz * 30); crest = Math.max(crest, terrH(p[i][0], p[i][1]), Math.min(h1, h2) + 3); dn += h1 - h2; }
+    crest += 2; const sd = dn > 0 ? -1 : 1; // the downstream side: where the ground is lower
+    const Y = (x, z, y) => y - terrH(x, z), W = 6, B = .7; // crest width, and the downstream batter
+    for (let i = 0; i + 1 < p.length; i++) { const a = p[i], b = p[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L * sd, nz = (b[0] - a[0]) / L * sd;
+      const hA = Math.max(0, crest - terrH(a[0], a[1])), hB = Math.max(0, crest - terrH(b[0], b[1])), V3 = (q, off, y) => [q[0] + nx * off, Y(q[0] + nx * off, q[1] + nz * off, y), q[1] + nz * off];
+      gb.vquad(V3(b, -W / 2, crest - hB - 6), V3(a, -W / 2, crest - hA - 6), V3(a, -W / 2, crest + 1.1), V3(b, -W / 2, crest + 1.1), cw, cw); // upstream face, down into the water
+      gb.quad(V3(a, -W / 2, crest), V3(b, -W / 2, crest), V3(b, W / 2, crest), V3(a, W / 2, crest), top, 0, 0, 0, 0, true); // the road on top
+      for (const o of [-W / 2, W / 2 - .3]) { gb.vquad(V3(a, o, crest), V3(b, o, crest), V3(b, o, crest + 1.1), V3(a, o, crest + 1.1), cd, cd); gb.quad(V3(a, o, crest + 1.1), V3(b, o, crest + 1.1), V3(b, o + .3, crest + 1.1), V3(a, o + .3, crest + 1.1), cw, 0, 0, 0, 0, true); } // parapets
+      gb.vquad(V3(a, W / 2 + hA * B, crest - hA - 2), V3(b, W / 2 + hB * B, crest - hB - 2), V3(b, W / 2, crest), V3(a, W / 2, crest), cd, cw); // the battered downstream face
+      addObs(a[0] + nx * W / 2, a[1] + nz * W / 2, .3, 'W'); addObs(a[0] - nx * W / 2, a[1] - nz * W / 2, .3, 'W'); } }
+  if (gb.p.length) { const m = new THREE.Mesh(gb.geo(), vcDS); m.castShadow = m.receiveShadow = true; root.add(m); }
+}
 function buildHillGround(x0, z0, w, d) {
   const st = 20, nx = Math.ceil(w / st), nz = Math.ceil(d / st); w = nx * st; d = nz * st; x0 = TERR.x0 + st * Math.floor((x0 - TERR.x0) / st); z0 = TERR.z0 + st * Math.floor((z0 - TERR.z0) / st); // lined up with the terrain grid
   const fx0 = x0 + st * Math.max(0, Math.floor((bounds[0] - 40 - x0) / st)), fz0 = z0 + st * Math.max(0, Math.floor((bounds[1] - 40 - z0) / st)), fx1 = Math.min(x0 + w, x0 + st * Math.ceil((bounds[2] + 40 - x0) / st)), fz1 = Math.min(z0 + d, z0 + st * Math.ceil((bounds[3] + 40 - z0) / st));
@@ -494,7 +539,7 @@ function hillGroundPart(x0, z0, w, d, st, hole) {
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), polys = [];
   const add = (list, c) => { for (const f of list || []) { const p = V(f); if (p.length < 3) continue; let a = 1e9, b = 1e9, e = -1e9, g = -1e9; for (const q of p) { a = Math.min(a, q[0]); b = Math.min(b, q[1]); e = Math.max(e, q[0]); g = Math.max(g, q[1]); } polys.push({ p, bb: [a, b, e, g], c }); } };
   add(D.fields, [.82, 1.05, .62]); add(D.woods, [.42, .62, .36]); add(D.parks, [.6, .85, .5]);
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), a = terrH(x, z) + TERR.base; let c = a > 820 ? [.78, .9, .6] : a > 260 ? [.42, .58, .36] : [.8, .9, .7]; // grass up top, dark forest floor on the slopes, farmland below
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), a = terrH(x, z) + TERR.base; let c = a > 820 ? [.78, .9, .6] : a > 260 ? [.42, .58, .36] : a < .2 && TERR.lowland ? [.2, .45, .62] : a < 2.6 && TERR.lowland ? [.93, .85, .62] : [.8, .9, .7]; // grass up top, dark forest floor on the slopes, farmland below
     for (const q of polys) if (x > q.bb[0] && x < q.bb[2] && z > q.bb[1] && z < q.bb[3] && pip(x, z, q.p)) { c = q.c; break; }
     const sl = Math.min(1, Math.hypot(terrH(x + 10, z) - terrH(x - 10, z), terrH(x, z + 10) - terrH(x, z - 10)) / 20); // steep slopes: bare red laterite and rock show through
     col[i * 3] = c[0] * (1 - sl * .25) + sl * .25 * .85; col[i * 3 + 1] = c[1] * (1 - sl * .35) + sl * .35 * .55; col[i * 3 + 2] = c[2] * (1 - sl * .3) + sl * .3 * .4; }
@@ -506,7 +551,13 @@ let hillGroundMat = null;
 function buildBoundaryWall() {
   const [x0, z0, x1, z1] = bounds, H = 7.5, T = 2.2, mat = new THREE.MeshLambertMaterial({ map: lateriteTex }), lime = new THREE.MeshLambertMaterial({ color: 0xe9e3d3 });
   const out = D.region ? D.region.outer : [1, 1, 1, 1]; // west, north, east, south: only where no other area of the city carries on
-  const sides = [[x0, z0, x1, z0, out[1]], [x1, z0, x1, z1, out[2]], [x1, z1, x0, z1, out[3]], [x0, z1, x0, z0, out[0]]].filter(q => q[4]).map(q => q.slice(0, 4)), boxes = [];
+  let sides = [[x0, z0, x1, z0, out[1]], [x1, z0, x1, z1, out[2]], [x1, z1, x0, z1, out[3]], [x0, z1, x0, z0, out[0]]].filter(q => q[4]).map(q => q.slice(0, 4)), boxes = [];
+  if (TERR) { // beyond the city: no wall out over the sea, lakes or rivers, so it runs in pieces along the dry land
+    const dry = (x, z) => !(TERR.lowland && terrH(x, z) + TERR.base < .2) && !inWaterAt(x, z), runs = [];
+    for (const [ax, az, bx, bz] of sides) { const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 10); let st = null;
+      for (let k = 0; k <= n; k++) { const t = k / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t, ok = k < n && dry(x + (bx - ax) / n / 2, z + (bz - az) / n / 2);
+        if (ok && st === null) st = t; if (!ok && st !== null) { if ((t - st) * L > 12) runs.push([ax + (bx - ax) * st, az + (bz - az) * st, x, z]); st = null; } } }
+    sides = runs; }
   if (!sides.length) return;
   for (const [ax, az, bx, bz] of sides) {
     const L = Math.hypot(bx - ax, bz - az) + T * 2, cx = (ax + bx) / 2, cz = (az + bz) / 2, ry = Math.atan2(bx - ax, bz - az);
@@ -1258,7 +1309,7 @@ function buildLandmarks() {
 // ---------- trees, poles ----------
 let bulbs;
 function buildGreenery() {
-  if (TERR) buildHillLife();
+  if (TERR) { buildHillLife(); buildDamsAndCliffs(); }
   const palms = [], broad = [];
   const ok = (x, z) => x > bounds[0] + 4 && x < bounds[2] - 4 && z > bounds[1] + 4 && z < bounds[3] - 4 && !inBuilding(x, z) && !onRoad(x, z, 1.2);
   seed = 99;
@@ -3439,6 +3490,7 @@ function buildWild() {
       const m = wildModel(kind, young, male), P = WILD[kind], a = { t: kind, m, H, x: cx + (rnd() - .5) * H.R, z: cz + (rnd() - .5) * H.R, h: rnd() * 6.28, tx: 0, tz: 0, wait: rnd() * 5, ph: rnd() * 6, len: P.len * (young ? .55 : 1), hw: P.hw * (young ? .55 : 1), v: 0, wild: true, young, male, state: 'graze' };
       if (!clear(a.x, a.z)) { a.x = cx; a.z = cz; } a.tx = a.x; a.tz = a.z; m.position.set(a.x, 0, a.z); m.rotation.y = a.h; root.add(m); wild.push(a); H.m.push(a); }
     herds.push(H); return H; };
+  if (TERR.lowland) { herd('peafowl', 2, pick(spots(4, 25, 2, 200, 0)), { male: .5, R: 6 }); herd('peafowl', 1, pick(spots(4, 25, 2, 200, 0)), { male: .5, R: 6 }); return; } // the coast: peafowl in the gardens, nothing bigger
   const fs = spots(10, 60, 250, 1300, .2), ls = spots(6, 40, 60, 700, 0), top = spots(2.5, 4.5, 450, 1300, 0);
   for (let k = 0; k < 3; k++) herd('elephant', 2 + Math.floor(rnd() * 4), pick(fs), { young: .45, male: .35, R: 12 });
   for (let k = 0; k < 3; k++) herd('gaur', 3 + Math.floor(rnd() * 4), pick(fs), { young: .3, male: .4, R: 10 });

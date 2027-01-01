@@ -10,12 +10,17 @@ The forest has wild elephants, gaur, sambar, spotted deer, wild boar, bonnet mac
 and peafowl. Elephant herds sometimes cross the road or stand on it: traffic stops and
 waits, and so should you. A horn or a bump near an elephant earns a trumpet and a short charge.
 
+East of the city the road runs on from Kattakada to Neyyar Dam and its reservoir, and from
+Kallikkad into the hills at Amboori. North-west, the coast road leaves Kazhakkoottam and
+follows the shore through Perumathura, Anchuthengu and Kadakkavoor to Varkala, with its
+red cliffs, the beach below them and the Arabian Sea.
+
 ## Run it
 
 ### Easiest: the single file (no server)
 
 Run `python3 build_single.py`, then double-click **`Trivandrum bus ride.html`**, which it writes next to this folder.
-It holds the game and all 75 map areas, and opens in Chrome, Edge or Firefox.
+It holds the game and all 113 map areas, and opens in Chrome, Edge or Firefox.
 It needs the internet once, to load Three.js and the Malayalam font.
 
 ### From this folder (for development)

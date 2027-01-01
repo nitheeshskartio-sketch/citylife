@@ -61,14 +61,16 @@ The data comes from © OpenStreetMap contributors, under the ODbL licence, and G
 
 After any area file changes, run `python3 tools/build_citymap.py` to rebuild `regions/city.json` (places and main roads of the whole city, used for search, teleport and directions). `build_single.py` packs it into the single file.
 
-## Hill areas beyond the city (Ponmudi)
+## Areas beyond the city (Ponmudi, Neyyar Dam and Amboori, Varkala)
 
-The areas a75–a89 follow the road from Nedumangad up to Ponmudi. They carry a height grid, so the game bends the ground, roads and everything on them over the real hills.
+These areas follow real roads out of the city: a75–a89 up to Ponmudi, then Kattakada to Neyyar Dam and on to Amboori, and the coast road to Varkala. They carry a height grid, so the game bends the ground, roads and everything on them over the real land.
 
-1. `bash tools/ponmudi_fetch.sh`: OpenStreetMap data for the corridor, into `work/osm_pon/`.
-2. `python3 -I tools/dem_fetch.py`: elevation tiles (Terrain Tiles on AWS) into `work/dem/dem.json`, a 20 m height grid.
-3. `python3 -I tools/ob_filter.py S W N E --skip-city`: Google Open Buildings outside the city box, into `work/osm/openbuildings_wide.csv` (this file already covers Neyyar Dam, Amboori and Varkala too).
-4. `python3 -I tools/plan_extra.py ponmudi`: finds the road, lays 3 km areas along it, cuts the data for each, adds the height grid (relative to where the road leaves the city) and the numbered hairpin bends. Writes `work/areas/plan_ponmudi.json`.
-5. `run_region.py` for each new area, then `make_index.py` (it also opens the city's north edge onto the new areas) and `build_citymap.py`.
+1. OpenStreetMap for the corridor, into `work/osm_<name>/`:
+   - Ponmudi: `bash tools/ponmudi_fetch.sh`
+   - others: `bash tools/fetch_corridor.sh neyyar 8.45 77.06 8.60 77.26 2` and `bash tools/fetch_corridor.sh varkala 8.55 76.66 8.80 76.92 3`
+2. Heights (Terrain Tiles on AWS), a 20 m grid: `python3 -I tools/dem_fetch.py` for Ponmudi (`work/dem/dem.json`); `python3 -I tools/dem_fetch.py neyyar 8.42 77.05 8.63 77.29` and `... varkala 8.52 76.63 8.83 76.94` for the others (`work/dem/dem_<name>.json`). The sea is kept at sea level.
+3. `python3 -I tools/ob_filter.py S W N E --skip-city`: Google Open Buildings outside the city box, into `work/osm/openbuildings_wide.csv` (it covers all three corridors).
+4. `python3 -I tools/plan_extra.py <name>`, in the order ponmudi, neyyar, varkala: finds the roads, lays 3 km areas along them on whichever side of the city they leave (never over an area already there), cuts the data for each, adds the height grid (relative to where the road leaves the city, eased in over the first 2 km) and any hairpin bends. Writes `work/areas/plan_<name>.json`.
+5. `run_region.py` for each new area, then `make_index.py` (it sets every area's wall flags from the whole list) and `build_citymap.py`.
 
-A new hill road is a new entry in `CORR` in `plan_extra.py`, with its own fetch box and elevation box.
+A new road is a new entry in `CORR` in `plan_extra.py`, with its own fetch box and elevation box. Dams (`waterway=dam`) and cliffs (`natural=cliff`) are kept by `build_region.py` and drawn by the game.

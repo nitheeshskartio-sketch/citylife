@@ -13,8 +13,15 @@ copy = regs if '--city' in sys.argv else extra
 missing = [r['id'] for r in copy if not os.path.exists('work/areas/%s.json' % r['id'])]
 assert not missing, 'not built yet: ' + ' '.join(missing)
 for r in copy: shutil.copy('work/areas/%s.json' % r['id'], os.path.join(dst, '%s.json' % r['id']))
-for rid, o in fix.items():
-    p = os.path.join(dst, '%s.json' % rid); d = json.load(open(p)); o = [int(c) for c in o]
-    if d['region']['outer'] != o: d['region']['outer'] = o; json.dump(d, open(p, 'w'), separators=(',', ':'), ensure_ascii=False)
+# every area's wall flags (west, north, east, south) from the whole list: a wall only where no other area carries on
+def covered(x, z): return any(q['cell'][0] <= x <= q['cell'][2] and q['cell'][1] <= z <= q['cell'][3] for q in regs)
+def outer(c):
+    x0, z0, x1, z1 = c; st = lambda a, b: [a + (b - a) * k / 20 for k in range(21)]
+    side = lambda pts: 0 if any(covered(x, z) for x, z in pts) else 1
+    return [side([(x0 - 5, z) for z in st(z0, z1)]), side([(x, z0 - 5) for x in st(x0, x1)]), side([(x1 + 5, z) for z in st(z0, z1)]), side([(x, z1 + 5) for x in st(x0, x1)])]
+fix = {}
+for r in regs:
+    p = os.path.join(dst, '%s.json' % r['id']); d = json.load(open(p)); o = outer(r['cell'])
+    if d['region']['outer'] != o: d['region']['outer'] = o; json.dump(d, open(p, 'w'), separators=(',', ':'), ensure_ascii=False); fix[r['id']] = ''.join(map(str, o))
 json.dump([{'id': r['id'], 'name': r['name'], 'cell': r['cell']} for r in regs], open(os.path.join(dst, 'index.json'), 'w'), separators=(',', ':'))
-print('copied', len(copy), 'areas into', os.path.normpath(dst), '| opened city edges:', fix)
+print('copied', len(copy), 'areas into', os.path.normpath(dst), '| wall flags changed:', fix)

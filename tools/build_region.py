@@ -74,7 +74,7 @@ TYPES = ['trunk','primary','secondary','tertiary','unclassified','residential','
 WIDTH = {'trunk':15,'primary':13,'secondary':10,'tertiary':8,'unclassified':6,'residential':5,'living_street':4,'service':3.5,'primary_link':7,'secondary_link':6}
 MAIN = {'trunk','primary','secondary','primary_link','secondary_link','tertiary'}
 
-seen = set(); roads = []; blds = []; rails = []; parks = []; water = []; woods = []; fields = []; sand = []; coast = []; aero = {'runway': [], 'taxiway': [], 'apron': [], 'stand': []}; nodes_named = []; shopsN = []; stopsN = []; areaPolys = {}
+seen = set(); roads = []; blds = []; rails = []; parks = []; water = []; woods = []; fields = []; sand = []; coast = []; aero = {'runway': [], 'taxiway': [], 'apron': [], 'stand': []}; nodes_named = []; shopsN = []; stopsN = []; areaPolys = {}; dams = []; cliffs = []
 nodepos = {}; node_use = collections.Counter(); drive_ways = []
 def h01(s): return int(hashlib.md5(str(s).encode()).hexdigest()[:8], 16) / 0xffffffff
 
@@ -140,6 +140,10 @@ for e in E:
             if hw not in ('service','living_street') and not br and len(nn) > 1:
                 drive_ways.append((nn, hw, t.get('oneway') == 'yes'))
         continue
+    if t.get('waterway') == 'dam' or t.get('man_made') == 'dam':  # dam walls (Neyyar): the line of the crest
+        dams += [gg for gg, _ in runs(g, 2)]; continue
+    if t.get('natural') == 'cliff':  # sea cliffs (Varkala): the line of the edge, the drop on its right
+        cliffs += [gg for gg, _ in runs(g, 2)]; continue
     if t.get('railway') == 'rail':
         rails += [gg for gg, _ in runs(g, 4)]; continue
     if 'building' in t:
@@ -695,6 +699,8 @@ data = {
     'stops': [[n, x, z] for n, x, z in stopsXZ],
     'labels': [[l[0], l[1], l[2]] if len(l) > 3 else [l[0], *P(l[1], l[2])] for l in labels],
     'rails': [[c for q in g for c in q] for g in rails],
+    'dams': [[c for q in g for c in q] for g in dams],
+    'cliffs': [[c for q in g for c in q] for g in cliffs],
     'parks': [[c for q in g for c in q] for g in parks],
     'water': [[c for q in g for c in q] for g in water],
     'wlines': wlines,
