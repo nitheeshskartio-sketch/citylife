@@ -35,7 +35,7 @@ Neyyar Dam runs on the dam wall itself.
 Your money is always shown under the clock, and it goes with you everywhere, teleports included.
 For extra money you can pick up passengers. Switch to the autorickshaw or the taxi (a white car
 with a roof sign and yellow plates; your own car never takes fares) and turn on the taxi service
-with J or in the pause menu under Driving. Now and then a request comes in from near where you are:
+with J or in the pause menu under Driving. Now and then a request comes in from near where you are, most often from someone just off a bus or a train at a bus stop, a bus stand or a railway station:
 where the passenger is waiting, where they are going, about how far, and the fare. Accept it (Y) and
 the route takes you to them. Stop beside them and they get in, and the route switches to their
 destination. Stop there and they get out and pay. Fares follow the road distance: an auto is ₹30

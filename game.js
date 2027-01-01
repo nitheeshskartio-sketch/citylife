@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101l'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101m'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -4050,7 +4050,7 @@ function taxiUI() {
   const el = $('taxi'); if (!el) return; const j = taxi.job, o = taxi.offer, show = taxi.on && (o || j || taxi.msgT > 0);
   el.hidden = !show; if (!show) return; $('txBtns').hidden = !o;
   let h = '';
-  if (o) h = `<b>${o.kind === 'auto' ? 'Auto' : 'Taxi'} request</b><div>From ${o.pname}</div><div>To ${o.dname}</div><div>About ${fmtDist(o.est)} · ₹${o.fare}</div>`;
+  if (o) h = `<b>${o.kind === 'auto' ? 'Auto' : 'Taxi'} request</b><div>Waiting ${/^near |^the /.test(o.pname) ? o.pname.replace(/^the /, 'at the ') : 'at ' + o.pname}</div><div>To ${o.dname}</div><div>About ${fmtDist(o.est)} · ₹${o.fare}</div>`;
   else if (j && j.stage !== 'ride') h = `<b>Pick up</b><div>${j.pname}</div><div>${fmtDist(Math.hypot(j.px - bus.x, j.pz - bus.z))} away · stop beside them</div>`;
   else if (j) { const done = Math.max(0, (bus.odo || 0) - j.odo0); h = `<b>To ${j.dname}</b><div>Ride ${fmtDist(done)} · ₹${j.fare}</div><div>${fmtDist(Math.hypot(j.dx - bus.x, j.dz - bus.z))} to go</div>`; }
   else h = taxi.msg;
@@ -4060,16 +4060,26 @@ function setTaxi(on) {
   taxi.on = on; if (!on) { if (taxi.job) taxiCancel(''); taxi.offer = null; }
   taxi.t = 5 + Math.random() * 10; const b = $('bTaxi'); if (b) { b.textContent = 'Taxi service: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on); }
   taxi.msgT = 0; if (on) taxiSay(taxiKind() ? 'Taxi service on: requests will come in as you drive' : 'Taxi service on: switch to the autorickshaw or the taxi (V) to get requests', 4); taxiUI(); }
-function taxiOffer() {
-  const kind = taxiKind(); if (!kind) return false; const [a, b, c, d] = bounds, M = 80;
-  const near = navIdx.filter(q => !q.far && q.x > a + M && q.x < c - M && q.z > b + M && q.z < d - M && q.k !== 'Road' && (() => { const r = Math.hypot(q.x - bus.x, q.z - bus.z); return r > 180 && r < (kind === 'auto' ? 1200 : 1700); })());
-  if (!near.length) return false;
-  for (let tries = 0; tries < 12; tries++) { const q = rp(near), s = roadSegsNear(q.x, q.z, 140, 6).find(s => { const r = roadsP[s.ri]; return r.cls < 3 && !r.br; }); if (!s) continue;
-    const r = roadsP[s.ri], off = Math.max(r.w, 6) / 2 + 1.2, px = s.px + s.tz * off, pz = s.pz - s.tx * off; // waiting at the roadside
-    const pool = (CITY ? CITY.places.map(p => ({ en: p[0], x: p[2], z: p[3] })) : navIdx).filter(p => { const dd = Math.hypot(p.x - px, p.z - pz); return p.en !== q.en && dd > (kind === 'auto' ? 900 : 1500) && dd < (kind === 'auto' ? 7000 : 13000); });
+const STANDRX = /bus (stand|station|terminal|depot|stop)|ksrtc|railway station|rly station/i;
+function taxiOffer() { // most requests come from people getting off a bus or a train (bus stops, bus stands, stations); the rest from anywhere nearby
+  const kind = taxiKind(); if (!kind) return false; const [a, b, c, d] = bounds, M = 80, rMax = kind === 'auto' ? 1200 : 1700;
+  const ok = (x, z) => { const r = Math.hypot(x - bus.x, z - bus.z); return x > a + M && x < c - M && z > b + M && z < d - M && r > 180 && r < rMax; };
+  const placeNear = (x, z) => { let bp = null, bd = 400; for (const q of navIdx) { if (q.far || q.k === 'Road') continue; const dd = Math.hypot(q.x - x, q.z - z); if (dd < bd) { bd = dd; bp = q; } } return bp; };
+  const stands = [], seen = [];
+  for (const st of D.stops || []) { const [nm, x, z] = st; if (!ok(x, z) || seen.some(q => Math.hypot(q[0] - x, q[1] - z) < 60)) continue; seen.push([x, z]); // the real bus stops (one shelter each side of the road)
+    let en = String(nm || '').split(';')[0].trim(); if (!en || /^unknown$/i.test(en)) { const pn = placeNear(x, z); en = pn ? pn.en : ''; }
+    stands.push({ en, x, z, label: en ? (/stop|stand|junction|jn\b/i.test(en) ? en : en + ' bus stop') : 'the bus stop', r: 30 }); }
+  for (const q of navIdx) if (!q.far && STANDRX.test(q.en) && !/temple|kshetr|church|mosque|masjid|shop|hotel|restaurant|road|street|lane|\brd\b|nagar/i.test(q.en) && ok(q.x, q.z)) for (let k = 0; k < 3; k++) stands.push({ en: q.en, x: q.x, z: q.z, label: q.en, r: 140 }); // bus stands and stations: the busiest of all
+  const near = navIdx.filter(q => !q.far && q.k !== 'Road' && ok(q.x, q.z)).map(q => ({ en: q.en, x: q.x, z: q.z, label: 'near ' + q.en, r: 140 }));
+  if (!stands.length && !near.length) return false;
+  for (let tries = 0; tries < 12; tries++) { const q = rp(stands.length && (!near.length || Math.random() < .7) ? stands : near);
+    const s = roadSegsNear(q.x, q.z, q.r, 6).find(s => { const r = roadsP[s.ri]; return r.cls < 3 && !r.br; }); if (!s) continue;
+    const r = roadsP[s.ri], off = Math.max(r.w, 6) / 2 + 1.2, sd = (q.x - s.px) * s.tz - (q.z - s.pz) * s.tx >= 0 ? 1 : -1; // on the kerb on the side the stop or place is
+    const px = s.px + s.tz * off * sd, pz = s.pz - s.tx * off * sd;
+    const pool = (CITY ? CITY.places.map(p => ({ en: p[0], x: p[2], z: p[3] })) : navIdx).filter(p => { if (!p.en || p.en.length < 4 || /^(sree |sri |the )?(temple|church|mosque|masjid|school|hospital|junction|shop|office|bus stop|park|market)s?$/i.test(p.en)) return false; const dd = Math.hypot(p.x - px, p.z - pz); return p.en !== q.en && dd > (kind === 'auto' ? 900 : 1500) && dd < (kind === 'auto' ? 7000 : 13000); });
     if (!pool.length) continue; const hubs = pool.filter(p => HUB.test(p.en)), D2 = rp(hubs.length && Math.random() < .75 ? hubs : pool);
-    const est = Math.hypot(D2.x - px, D2.z - pz) * 1.3 + Math.hypot(px - bus.x, pz - bus.z) * 0; // the ride itself: the road is about a third longer than the straight line
-    taxi.offer = { kind, px, pz, ph: Math.atan2(-s.tz, s.tx), pname: 'near ' + q.en, dx: D2.x, dz: D2.z, dname: D2.en, est, fare: taxiFare(kind, est), ttl: 22 };
+    const est = Math.hypot(D2.x - px, D2.z - pz) * 1.3; // the ride itself: the road is about a third longer than the straight line
+    taxi.offer = { kind, px, pz, ph: Math.atan2(-s.tz * sd, s.tx * sd), pname: q.label, dx: D2.x, dz: D2.z, dname: D2.en, est, fare: taxiFare(kind, est), ttl: 22 };
     taxiChime(); taxiUI(); return true; }
   return false; }
 function taxiChime() { if (!ac || muted) return; const t = ac.currentTime; for (const [f, d] of [[880, 0], [1320, .14]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.06, t + d + .02); g.gain.exponentialRampToValueAtTime(.001, t + d + .3); o.connect(g).connect(ac.destination); o.start(t + d); o.stop(t + d + .32); } }
