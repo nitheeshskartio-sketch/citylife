@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101q'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101r'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -2342,7 +2342,7 @@ function updateTraffic(dt) {
     if (!v.kn && rs && rs[0] !== undefined) for (const o of all) { if (o === v) continue; const Q = poseOf(o); if (Math.abs(Q.x - rx) > 15 || Math.abs(Q.z - rz) > 15) continue;
       if (!hitR(v, o, .1)) continue; const now = [v.rx, v.rz, v.rh]; [v.rx, v.rz, v.rh] = rs; const before = hitR(v, o, .1), d0 = Math.hypot(Q.x - rs[0], Q.z - rs[1]); [v.rx, v.rz, v.rh] = now; if (before && Math.hypot(Q.x - v.rx, Q.z - v.rz) >= d0 - .01) continue; // already touching: only moving apart is allowed
       [v.rx, v.rz, v.rh, v.fx, v.fz, v.bx, v.bz] = rs; [v.s, v.link, v.dir, v.x, v.z, v.h] = save; v.speed = 0; rx = v.rx; rz = v.rz; break; }
-    const shx = Math.sin(v.rh), shz = Math.cos(v.rh), ey0 = CROSS.length ? elevAt(rx, rz, shx, shz) : 0, ey = v.ey === undefined || Math.abs(ey0 - v.ey) > 2.5 ? ey0 : v.ey + (ey0 - v.ey) * Math.min(1, dt * 7); v.ey = ey; v.mesh.position.set(rx, ey, rz); // eased, so small steps where ramps overlap don't jolt v.mesh.rotation.y = v.rh;
+    const shx = Math.sin(v.rh), shz = Math.cos(v.rh), ey0 = CROSS.length ? elevAt(rx, rz, shx, shz) : 0, ey = v.ey === undefined || Math.abs(ey0 - v.ey) > 2.5 ? ey0 : v.ey + (ey0 - v.ey) * Math.min(1, dt * 7); v.ey = ey; v.mesh.position.set(rx, ey, rz); v.mesh.rotation.y = v.rh; /* the body turns with the car (this was lost inside a comment: every car kept the heading it was spawned with). ey is eased, so small steps where ramps overlap don't jolt */
     v.mesh.rotation.x = ey > 0 || v.mesh.rotation.x ? -Math.atan2(elevAt(rx + shx * v.len / 2, rz + shz * v.len / 2, shx, shz) - elevAt(rx - shx * v.len / 2, rz - shz * v.len / 2, shx, shz), v.len) : 0;
     animVeh(v, v.mesh, v.speed, v.rh, dt, v.heavy ? 'bus' : v.t);
     if (v.onCall && v.mesh.userData.flash) { v.fl = (v.fl || 0) + dt; const on = Math.floor(v.fl * 6) % 2; v.mesh.userData.flash.forEach((m, k) => m.emissiveIntensity = (k % 2 === on) ? 6 : .1); } // on a call: lights flashing
