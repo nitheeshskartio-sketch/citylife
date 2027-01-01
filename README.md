@@ -15,6 +15,23 @@ Kallikkad into the hills at Amboori. North-west, the coast road leaves Kazhakkoo
 follows the shore through Perumathura, Anchuthengu and Kadakkavoor to Varkala, with its
 red cliffs, the beach below them and the Arabian Sea.
 
+The roads have their own life. About 150 places where a side road crosses the railway have
+level-crossing gates: a gatekeeper's hut, a bell, and booms that come down well before the
+trains running through on the lines other than the station's. Traffic queues at them, and so
+should you. Long straight roads may have roadworks: a trench, drums, a JCB, a flagman and a crew
+on weekdays, with traffic squeezing past. In the evenings (and early mornings) a temple procession
+with chenda drummers, caparisoned elephants, umbrellas and lamps may fill the road near a temple.
+The Season button switches to Onam: pookalams at gates, strings of lights and arches over the
+main roads, and afternoon processions with Maveli, pulikali tigers and a float.
+Cars park on the verges of side streets and inside house gates, autos wait at the stands by
+busy junctions, and each place has vehicles of its own: tourist jeeps, fish vans at the coast,
+a double-decker city tour bus, tech-park shuttles, Ambassadors, bullock carts, elephant lorries and
+trailer lorries. Fishing villages have boats, nets and fish drying on the sand; hill and rural
+houses have rubber sheets and firewood; markets have handcarts and porters. Every mapped shore
+has a beach and breaking surf, and the sea carries on past the edge of the map. The minimap and
+the big map show the sea, backwaters, lakes, reservoirs and rivers. The road along the top of
+Neyyar Dam runs on the dam wall itself.
+
 ## Run it
 
 ### Easiest: the single file (no server)

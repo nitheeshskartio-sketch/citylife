@@ -59,7 +59,7 @@ The data comes from © OpenStreetMap contributors, under the ODbL licence, and G
 
 ## City map for the big map
 
-After any area file changes, run `python3 tools/build_citymap.py` to rebuild `regions/city.json` (places and main roads of the whole city, used for search, teleport and directions). `build_single.py` packs it into the single file.
+After any area file changes, run `python3 tools/build_citymap.py` to rebuild `regions/city.json`: places and main roads of the whole city (search, teleport and directions), plus its water for the big map: sea, lakes and sand polygons cut to each area's cell, rivers 5 m or wider, and one open-ocean polygon built from the most seaward shore point every 250 m along the coast. `build_single.py` packs it into the single file.
 
 ## Areas beyond the city (Ponmudi, Neyyar Dam and Amboori, Varkala)
 
