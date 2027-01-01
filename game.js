@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101r'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101s'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -5043,33 +5043,80 @@ const TRAFK = { bus: 'bus', decker: 'bus', car: 'car', mini: 'car', taxi: 'taxi'
 const VDIM = k => { const v = VEHS.find(q => q.k === k) || VEHS[1]; return { len: v.len, hw: v.hw }; };
 const seatZ = k => k === 'bus' ? 3.86 : (VEHS.find(q => q.k === k)?.eye?.[2] ?? 0); // how far forward the driver sits
 let footRigG = null;
-function footRig() { if (footRigG) return footRigG;
-  const g = new THREE.Group(), shirt = 0x2f6fb0, pant = 0x34383f, skin = 0x7a4e34, hair = 0x161210, shoe = 0x2a2420;
-  const P = (par, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); par.add(p); return p; }, M = (par, parts) => par.add(model(parts));
-  const body = P(g, 0, 0, 0), hips = P(body, 0, .93, 0); M(hips, [box(.3, .17, .19, 0, -.02, 0, pant)]);
-  const chest = P(hips, 0, .06, 0); M(chest, [cyl(.17, .15, .5, 0, .26, 0, shirt, 0, 0, 0, 8), box(.38, .12, .21, 0, .46, 0, shirt), cyl(.045, .05, .1, 0, .56, 0, skin, 0, 0, 0, 6)]);
-  const head = P(chest, 0, .6, 0); M(head, [part(new THREE.SphereGeometry(.105, 10, 8), 0, .06, 0, skin), part(new THREE.SphereGeometry(.112, 10, 5, 0, Math.PI * 2, 0, Math.PI * .5), 0, .085, -.012, hair), box(.09, .02, .02, 0, .1, .1, hair)]);
-  const arm = sd => { const sh = P(chest, sd * .21, .46, 0); M(sh, [cyl(.056, .05, .16, 0, -.07, 0, shirt, 0, 0, 0, 6), cyl(.043, .04, .16, 0, -.21, 0, skin, 0, 0, 0, 6)]);
-    const el = P(sh, 0, -.29, 0); M(el, [cyl(.04, .035, .25, 0, -.12, 0, skin, 0, 0, 0, 6), part(new THREE.SphereGeometry(.045, 6, 5), 0, -.27, .01, skin)]); return { sh, el }; };
-  const leg = sd => { const hp = P(hips, sd * .09, -.04, 0); M(hp, [cyl(.076, .062, .45, 0, -.22, 0, pant, 0, 0, 0, 8)]);
-    const kn = P(hp, 0, -.45, 0); M(kn, [cyl(.058, .048, .4, 0, -.2, 0, pant, 0, 0, 0, 8), box(.1, .07, .25, 0, -.415, .05, shoe)]); return { hp, kn }; };
-  g.userData.rig = { body, hips, chest, head, aL: arm(1), aR: arm(-1), lL: leg(1), lR: leg(-1) };
-  const sh = blob(.75, .75); sh.position.y = .03; g.add(sh);
-  g.traverse(o => { if (o.isMesh && o !== sh) o.castShadow = true; }); return footRigG = g; }
-// the walk and the run: legs swing and bend at the knee, arms swing against them, the body bobs and leans into a sprint; a crouch for the jump and the landing
+function footRig() { if (footRigG) return footRigG; // a sculpted person: shaped limbs and body, a face, hands with fingers, a checked half-sleeve shirt, trousers and shoes
+  const V2 = THREE.Vector2, g = new THREE.Group();
+  const SM = (hex, r = .62, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: hex, roughness: r, metalness: 0 }, o));
+  const shirtTex = canvasTex(256, 256, (c, w, h) => { c.fillStyle = '#3f6fa8'; c.fillRect(0, 0, w, h); // a Kerala check: blue with lighter and darker threads
+    for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? 'rgba(18,40,78,.55)' : 'rgba(210,225,240,.35)'; c.fillRect(i * 32 + 10, 0, i % 2 ? 7 : 3, h); c.fillRect(0, i * 32 + 10, w, i % 2 ? 7 : 3); }
+    for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${Math.random() < .5 ? '255,255,255' : '0,0,0'},.05)`; c.fillRect(Math.random() * w, Math.random() * h, 1, 2); } });
+  shirtTex.wrapS = shirtTex.wrapT = THREE.RepeatWrapping; shirtTex.repeat.set(3, 2);
+  const M = { skin: SM(0x8a5636, .55), lip: SM(0x5e3322, .5), shirt: SM(0xffffff, .85, { map: shirtTex }), pant: SM(0x2f333b, .9), belt: SM(0x2a1d14, .45), buckle: SM(0xb8b2a2, .3, { metalness: .8 }),
+    hair: SM(0x0e0b0a, .5), eyeW: SM(0xece6dc, .3), iris: SM(0x1f130c, .2), shoe: SM(0x2b1e17, .38), sole: SM(0x141414, .8), btn: SM(0xe8e4da, .4) };
+  const P = (par, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); par.add(p); return p; };
+  const add = (par, geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, ry, rz); m.castShadow = true; par.add(m); return m; };
+  const lathe = (prof, seg = 16) => new THREE.LatheGeometry(prof.map(([r, y]) => new V2(Math.max(r, .0005), y)), seg); // radius against height, closed at both ends
+  const sph = (r, ws = 14, hs = 10) => new THREE.SphereGeometry(r, ws, hs);
+  const cap = (r, l, rs = 10) => new THREE.CapsuleGeometry(r, l, 4, rs);
+  const body = P(g, 0, 0, 0), hips = P(body, 0, .95, 0);
+  // pelvis in the trousers (the shirt is worn out over them)
+  add(hips, lathe([[0, -.12], [.1, -.11], [.145, -.05], [.152, .02], [.15, .07], [0, .075]]), M.pant, 0, 0, 0, 1.08, 1, .7);
+  // chest: the back of the waist up to the shoulders, broader than deep, in the shirt
+  const chest = P(hips, 0, .06, 0);
+  add(chest, lathe([[0, -.125], [.166, -.13], [.165, -.06], [.155, .02], [.15, .08], [.163, .2], [.178, .32], [.18, .4], [.165, .47], [.12, .52], [.05, .545], [0, .55]], 20), M.shirt, 0, 0, 0, 1.18, 1, .7);
+  for (let k = 0; k < 4; k++) { const y = .1 + k * .105; add(chest, sph(.006, 6, 4), M.btn, 0, y, (y < .3 ? .152 : .173) * .7 + .011); } // buttons down the front
+  add(chest, new THREE.TorusGeometry(.058, .016, 6, 16), M.shirt, 0, .535, .006, 1.15, 1, 1, Math.PI / 2 - .25); // the collar
+  add(chest, new THREE.BoxGeometry(.07, .075, .006), M.shirt, .075, .33, .128, 1, 1, 1, -.12); // the pocket
+  const neck = P(chest, 0, .55, 0); add(neck, lathe([[.047, -.03], [.043, .04], [.046, .085]], 12), M.skin);
+  const head = P(neck, 0, .08, .005), hc = .105;
+  { const hg = sph(.1, 28, 20), pa = hg.attributes.position; // skull and face: a taller oval with a narrower jaw and a chin
+    for (let i = 0; i < pa.count; i++) { let x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i); const low = Math.max(0, -y / .1); x *= .9 * (1 - low * .28); z *= 1.0 - low * .1; if (z > 0 && y < -.03) z += low * .012; y *= 1.16; pa.setXYZ(i, x, y, z); }
+    hg.computeVertexNormals(); add(head, hg, M.skin, 0, hc, 0); }
+  for (const sd of [1, -1]) { // eyes, brows, ears
+    add(head, sph(.0135, 10, 8), M.eyeW, sd * .031, hc + .018, .083); add(head, sph(.0075, 8, 6), M.iris, sd * .031, hc + .018, .094);
+    add(head, new THREE.BoxGeometry(.032, .0065, .01), M.hair, sd * .032, hc + .043, .088, 1, 1, 1, 0, 0, -sd * .12);
+    add(head, sph(.022, 8, 8), M.skin, sd * .089, hc + .005, -.005, .42, 1, .72); }
+  add(head, new THREE.ConeGeometry(.014, .042, 7), M.skin, 0, hc - .004, .1, 1, 1, .75, .35); // nose
+  add(head, new THREE.BoxGeometry(.036, .007, .01), M.lip, 0, hc - .05, .088); add(head, new THREE.BoxGeometry(.05, .011, .012), M.hair, 0, hc - .034, .094, 1, 1, 1, 0, 0, 0); // mouth and moustache
+  add(head, new THREE.SphereGeometry(.104, 24, 12, 0, Math.PI * 2, 0, Math.PI * .5), M.hair, 0, hc + .034, -.008, .95, 1.02, 1.04, .12); // hair, short and combed
+  add(head, new THREE.SphereGeometry(.104, 20, 10, 0, Math.PI * 2, 0, Math.PI * .5), M.hair, 0, hc + .004, -.02, .97, 1.1, 1.05, .55); // down to the nape at the back
+  // arms: sleeve to the elbow, then forearm, wrist, a hand with a thumb and four fingers
+  const arm = sd => { const sh = P(chest, sd * .2, .47, -.005);
+    add(sh, sph(.05, 12, 10), M.shirt, -sd * .008, -.008, 0, 1, .9, .95);
+    add(sh, lathe([[.0, .0], [.058, -.01], [.056, -.1], [.053, -.19], [0, -.19]]), M.shirt); add(sh, lathe([[0, -.02], [.043, -.03], [.04, -.18], [.036, -.27], [0, -.29]], 12), M.skin);
+    const el = P(sh, 0, -.275, 0); add(el, lathe([[0, .02], [.036, .0], [.037, -.06], [.031, -.17], [.024, -.24], [0, -.25]], 12), M.skin);
+    const wr = P(el, 0, -.245, 0); add(wr, cap(.022, .045), M.skin, 0, -.045, .002, 1.25, 1, .55);
+    for (let k = 0; k < 4; k++) add(wr, cap(.0075, .045 - Math.abs(k - 1.5) * .006, 6), M.skin, (k - 1.5) * .0115 * -sd, -.1, .006, 1, 1, 1, .25, 0, 0);
+    add(wr, cap(.008, .035, 6), M.skin, -sd * .026, -.06, .018, 1, 1, 1, .5, 0, sd * .5); return { sh, el, wr }; };
+  // legs: trousers over thigh and calf, a shoe with a sole
+  const leg = sd => { const hp = P(hips, sd * .088, -.06, 0);
+    add(hp, lathe([[0, .04], [.085, .02], [.084, -.08], [.074, -.24], [.062, -.38], [.061, -.45], [0, -.47]], 14), M.pant);
+    const kn = P(hp, 0, -.44, 0); add(kn, lathe([[0, .0], [.054, -.01], [.06, -.09], [.055, -.2], [.047, -.33], [.046, -.41], [0, -.42]], 14), M.pant);
+    const an = P(kn, 0, -.41, 0); add(an, cap(.043, .15, 12), M.shoe, 0, -.028, .045, 1.05, .62, 1, Math.PI / 2); add(an, new THREE.BoxGeometry(.088, .016, .245), M.sole, 0, -.052, .045); return { hp, kn, an }; };
+  g.userData.rig = { body, hips, chest, neck, head, aL: arm(1), aR: arm(-1), lL: leg(1), lR: leg(-1) };
+  const sh = blob(.75, .75); sh.position.y = .03; sh.castShadow = false; g.add(sh); return footRigG = g; }
+// the walk and the run: heel to toe, knees and hips working, the pelvis tilting and swaying, arms swinging against the legs, the head held steady;
+// standing, the weight shifts from foot to foot; a crouch for the jump and the landing
 function poseFoot(dt) { const R = footRigG?.userData.rig; if (!R) return; const f = FOOT, t = performance.now() / 1000;
-  const mv = clamp(f.sp / 1.3, 0, 1), run = f.run * mv, s = Math.sin(f.ph), c = Math.cos(f.ph);
-  const A = (.42 + run * .45) * mv, K = (.5 + run * .85) * mv, AR = (.32 + run * .55) * mv;
-  let hL = -s * A, hR = s * A, kL = K * Math.max(0, c) + .05 + run * .2, kR = K * Math.max(0, -c) + .05 + run * .2, sL = s * AR, sR = -s * AR, eL = -(.18 + run * 1.15), eR = eL;
+  const mv = clamp(f.sp / 1.3, 0, 1), run = f.run * mv, s = Math.sin(f.ph), c = Math.cos(f.ph), idle = 1 - mv;
+  const A = (.44 + run * .45) * mv, K = (.55 + run * .85) * mv, AR = (.3 + run * .5) * mv;
+  let hL = -s * A, hR = s * A, kL = K * Math.max(0, c) + .06 + run * .22 + idle * .04, kR = K * Math.max(0, -c) + .06 + run * .22 + idle * .04, sL = s * AR, sR = -s * AR, eL = -(.2 + run * 1.15 + mv * .1), eR = eL;
+  const ws = Math.sin(t * .55) * idle; hL += ws * .04; hR -= ws * .04; kL += Math.max(0, -ws) * .12; kR += Math.max(0, ws) * .12; // weight from one foot to the other
   f.jb += ((f.air ? 1 : 0) - f.jb) * Math.min(1, dt * 12); const j = f.jb;
   hL += (-.75 - hL) * j; hR += (.2 - hR) * j; kL += (1.2 - kL) * j; kR += (.55 - kR) * j; sL += (-.55 - sL) * j; sR += (-.35 - sR) * j; eL += (-.9 - eL) * j; eR += (-.9 - eR) * j;
   const w = f.sitW; hL += (-1.45 - hL) * w; hR += (-1.45 - hR) * w; kL += (1.5 - kL) * w; kR += (1.5 - kR) * w; sL += (-.6 - sL) * w; sR += (-.6 - sR) * w;
-  const tired = f.tired && f.sp < .3 ? 1 : 0; f.tw = (f.tw || 0) + (tired - (f.tw || 0)) * Math.min(1, dt * 3); // worn out: bent over, breathing hard
+  const tired = f.tired && f.sp < .3 ? 1 : 0; f.tw = (f.tw || 0) + (tired - (f.tw || 0)) * Math.min(1, dt * 3);
   R.lL.hp.rotation.x = hL; R.lR.hp.rotation.x = hR; R.lL.kn.rotation.x = kL; R.lR.kn.rotation.x = kR;
-  R.aL.sh.rotation.x = sL; R.aR.sh.rotation.x = sR; R.aL.el.rotation.x = eL; R.aR.el.rotation.x = eR; R.aL.sh.rotation.z = .08 + j * .3; R.aR.sh.rotation.z = -.08 - j * .3;
-  const breath = Math.sin(t * (2 + f.tw * 4)) * (.015 + f.tw * .04);
-  R.chest.rotation.x = .03 + run * .24 + f.tw * .45 + breath - f.land * .3; R.chest.rotation.y = -s * .16 * mv; R.hips.rotation.y = s * .1 * mv; R.head.rotation.x = -run * .15 - f.tw * .25;
-  R.body.position.y = (.022 + run * .05) * mv * (Math.abs(c) - .5) * 2 - f.land * .22 - f.tw * .05 - w * .35; f.land = Math.max(0, f.land - dt * 1.6); }
+  // feet: flat on the ground while they carry weight, toes down as they swing through, up at the heel strike
+  const foot = (h, k, sw) => clamp(-(h + k) * (1 - j * .6) + (sw > 0 ? -sw * .35 * mv : 0) + Math.max(0, -h) * .25 * mv * (1 - run * .5), -.9, .9);
+  R.lL.an.rotation.x = foot(hL, kL, Math.max(0, c)); R.lR.an.rotation.x = foot(hR, kR, Math.max(0, -c));
+  R.aL.sh.rotation.x = sL; R.aR.sh.rotation.x = sR; R.aL.el.rotation.x = eL; R.aR.el.rotation.x = eR; R.aL.sh.rotation.z = .07 + j * .3 + idle * .02; R.aR.sh.rotation.z = -.07 - j * .3 - idle * .02;
+  R.aL.wr.rotation.x = -.1 - run * .2; R.aR.wr.rotation.x = -.1 - run * .2; R.aL.wr.rotation.y = .3; R.aR.wr.rotation.y = -.3; // palms turned in
+  const breath = Math.sin(t * (1.9 + f.tw * 4)) * (.012 + f.tw * .04);
+  R.chest.rotation.x = .02 + run * .22 + f.tw * .45 + breath - f.land * .3; R.chest.rotation.y = -s * .14 * mv; R.chest.rotation.z = -c * .03 * mv;
+  R.hips.rotation.y = s * .11 * mv; R.hips.rotation.z = c * .045 * mv + ws * .03; R.hips.position.x = s * .018 * mv * (1 - run) + ws * .02; // the pelvis dips and sways over the foot that carries it
+  R.neck.rotation.y = -(R.chest.rotation.y + R.hips.rotation.y) * .85; R.neck.rotation.x = -run * .12 - R.chest.rotation.x * .5; // eyes stay on where you're going
+  R.head.rotation.x = -f.tw * .25 + Math.sin(t * .37) * .03 * idle; R.head.rotation.y = Math.sin(t * .23) * .15 * idle;
+  R.body.position.y = (.022 + run * .05) * mv * (Math.abs(c) - .5) * 2 - f.land * .22 - f.tw * .05 - w * .35 - idle * Math.abs(ws) * .008; f.land = Math.max(0, f.land - dt * 1.6); }
 let stepBuf = null;
 function stepSnd(vol, f0) { if (!ac || muted) return; if (!stepBuf) { const n = Math.floor(ac.sampleRate * .09); stepBuf = ac.createBuffer(1, n, ac.sampleRate); const d = stepBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); }
   const s = ac.createBufferSource(); s.buffer = stepBuf; s.playbackRate.value = .8 + Math.random() * .4; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = f0; const g = ac.createGain(); g.gain.value = vol; s.connect(f).connect(g).connect(ac.destination); s.start(); }
