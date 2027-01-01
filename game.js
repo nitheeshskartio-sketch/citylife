@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101v'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101w'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1796,7 +1796,7 @@ const matCache = {};
 const envMats = [];
 const std = (o) => { const m = new THREE.MeshStandardMaterial(o); envMats.push([m, o.envMapIntensity ?? 1]); return m; };
 function paintMat(hex) { if (!matCache[hex]) { const m = new THREE.MeshPhysicalMaterial({ color: hex, roughness: .32, metalness: .3, clearcoat: 1, clearcoatRoughness: .08 }); envMats.push([m, 1]); matCache[hex] = m; } return matCache[hex]; }
-const glassMat = (() => { const m = new THREE.MeshPhysicalMaterial({ color: 0x18222a, roughness: .14, metalness: .15, clearcoat: 1, clearcoatRoughness: .03 }); envMats.push([m, .8]); return m; })(); // tinted glass fronts: soft, not mirror-bright
+const glassMat = (() => { const m = new THREE.MeshPhysicalMaterial({ color: 0x18222a, roughness: .12, metalness: .2 }); envMats.push([m, .85]); return m; })(); // tinted glass fronts: soft, not mirror-bright
 const chromeMat = std({ color: 0xe8e8e8, roughness: .15, metalness: 1, envMapIntensity: 1.2 });
 const trimMat = std({ vertexColors: true, roughness: .78, metalness: 0, envMapIntensity: .4 });
 const headMat = std({ color: 0xfffbea, emissive: 0xfff0c8, emissiveIntensity: .3, roughness: .1, metalness: .2 });
@@ -1824,7 +1824,8 @@ function assemble(k, tail = tailBase.clone()) {
   const wheels = [];
   for (const w of k.wheels || []) {
     const steer = new THREE.Group(); steer.position.set(w.x, w.y, w.z); const spin = new THREE.Group(); steer.add(spin);
-    const m = new THREE.Mesh(w.geo, wheelMat); m.castShadow = true; spin.add(m);
+    const m = new THREE.Mesh(w.geo, wheelMat); m.castShadow = true; w.geo.computeBoundingBox(); const bb = w.geo.boundingBox, lw = new THREE.Mesh(lowWheel((bb.max.y - bb.min.y) / 2, bb.max.x - bb.min.x), wheelMat); lw.castShadow = true;
+    const lod = new THREE.LOD(); lod.addLevel(m, 0); lod.addLevel(lw, 1.8); spin.add(lod); // full detail only within ~18 m
     grp.add(steer); wheels.push({ steer, spin, r: w.r, front: w.z > .1 });
   }
   grp.rotation.order = 'YXZ'; grp.userData.tail = tail; grp.userData.body = body; grp.userData.wheels = wheels; return grp;
@@ -1866,6 +1867,12 @@ function addWheel(k, x, y, z, r, w, both) {
   geo = mergeGeometries(g); wheelGeos.set(key, geo);
   (k.wheels ||= []).push({ x, y, z, r, geo });
 }
+const lowWheels = new Map();
+function lowWheel(r, w) { // a cheap wheel (~100 triangles) for parked copies and vehicles seen from afar
+  const key = r.toFixed(3) + ',' + w.toFixed(3); let g = lowWheels.get(key); if (g) return g;
+  const tg = (q, u) => { const n = q.attributes.position.count, a = new Float32Array(n * 2); for (let i = 0; i < n; i++) { a[i * 2] = u; a[i * 2 + 1] = .5; } q.setAttribute('uv', new THREE.BufferAttribute(a, 2)); return q; };
+  g = mergeGeometries([tg(cyl(r, r, w, 0, 0, 0, 0x191919, 0, 0, Math.PI / 2, 12), .25), tg(cyl(r * .62, r * .62, w + .02, 0, 0, 0, 0xb4b8bc, 0, 0, Math.PI / 2, 10), .75), tg(cyl(r * .2, r * .2, w + .04, 0, 0, 0, 0x55585c, 0, 0, Math.PI / 2, 6), .75)]);
+  lowWheels.set(key, g); return g; }
 const wheelPM = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 232, 0, 255, 0, 58, 235, 255]), 2, 1); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })(); // G = roughness, B = metalness: rubber | metal
 const wheelMat = std({ vertexColors: true, roughness: 1, metalness: 1, roughnessMap: wheelPM, metalnessMap: wheelPM, envMapIntensity: 1 });
 const CARS = {
@@ -1873,7 +1880,7 @@ const CARS = {
   sedan: { W: 1.74, body: [[-2.2, .32], [2.1, .3], [2.17, .5], [2.12, .76], [1.25, .93], [-1.55, .98], [-2.12, .96], [-2.22, .72]], glass: [[1.22, .92], [.35, 1.4], [-.95, 1.42], [-1.57, .97]], roof: [[.37, 1.39], [-.95, 1.41], [-.99, 1.47], [.33, 1.45]], f: 2.17, r: -2.22, wz: 1.4, wr: .32, mz: 1.1, pb: [1.18, .45] },
   suv: { W: 1.82, body: [[-2.25, .42], [2.2, .42], [2.27, .62], [2.22, .98], [1.45, 1.12], [-2.18, 1.14], [-2.28, .9]], glass: [[1.42, 1.1], [.75, 1.62], [-2.05, 1.66], [-2.17, 1.12]], roof: [[.77, 1.61], [-2.05, 1.65], [-2.08, 1.72], [.73, 1.68]], f: 2.27, r: -2.28, wz: 1.45, wr: .38, mz: 1.25, pb: [1.38, .52] },
 };
-const carTpl = {}, TPL_PAINT = 0x7f7f7e;
+const carTplLite = {}, carTpl = {}, TPL_PAINT = 0x7f7f7e;
 function cloneVeh(src) { // copy a vehicle model (sharing its geometry) with its own tail-light material and suspension nodes
   const ud = src.userData; src.userData = {}; const g = src.clone(true); src.userData = ud; const bi = src.children.indexOf(ud.body); const body = g.children[bi], tail = ud.tail.clone();
   body.traverse(o => { if (o.material === ud.tail) o.material = tail; });
@@ -1883,7 +1890,7 @@ function makeCar(col, type) {
   const T = carTpl[type] ||= makeCarModel(TPL_PAINT, type), g = cloneVeh(T), pm = paintMat(TPL_PAINT), pc = paintMat(col);
   g.traverse(o => { if (o.material === pm) o.material = pc; }); return g;
 }
-function makeCarModel(col, type) {
+function makeCarModel(col, type, lite) { // lite: the plainer version for the many parked copies
   const P = CARS[type], W = P.W, k = kit();
   addP(k, col, part(prof(P.body, W, .06), 0, 0, 0, col));
   k.glass.push(part(prof(P.glass, W - .14, .03), 0, 0, 0, 0xffffff));
@@ -1892,9 +1899,9 @@ function makeCarModel(col, type) {
   k.trim.push(rbox(W + .03, .2, .2, 0, .42, P.f - .06, 0x1d1d1d, .05), rbox(W + .03, .2, .2, 0, .42, P.r + .06, 0x1d1d1d, .05), box(W * .46, .13, .04, 0, .66, P.f, 0x0e0e0e), box(W + .04, .1, P.f - P.r - 1.4, 0, .34, (P.f + P.r) / 2, 0x111111));
   for (const s of [1, -1]) {
     k.head.push(rbox(.36, .13, .08, s * (W / 2 - .3), .73, P.f - .03, 0, .03)); k.tail.push(rbox(.32, .14, .06, s * (W / 2 - .26), .8, P.r + .03, 0, .03)); k.amber.push(box(.08, .06, .05, s * (W / 2 - .04), .7, P.f - .1, 0));
-    k.chrome.push(rbox(.4, .16, .05, s * (W / 2 - .3), .73, P.f - .06, 0, .03), part(new THREE.TorusGeometry(.042, .008, 6, 14), s * (W / 2 - .37), .73, P.f + .012, 0), part(new THREE.TorusGeometry(.042, .008, 6, 14), s * (W / 2 - .22), .73, P.f + .012, 0)); // lamp bezel and twin reflectors
+    if (!lite) k.chrome.push(rbox(.4, .16, .05, s * (W / 2 - .3), .73, P.f - .06, 0, .03), part(new THREE.TorusGeometry(.042, .008, 6, 14), s * (W / 2 - .37), .73, P.f + .012, 0), part(new THREE.TorusGeometry(.042, .008, 6, 14), s * (W / 2 - .22), .73, P.f + .012, 0)); // lamp bezel and twin reflectors
     k.amber.push(box(.08, .1, .012, s * (W / 2 - .39), .8, P.r - .004, 0)); k.trim.push(box(.07, .1, .012, s * (W / 2 - .17), .8, P.r - .004, 0xf0f0f0)); // indicator and reversing lamp in the tail cluster
-    const g0 = P.glass[0], g3 = P.glass[3], mz = (g0[0] + g3[0]) / 2, yb = Math.min(g0[1], g3[1]);
+    const g0 = P.glass[0], g3 = P.glass[3], mz = (g0[0] + g3[0]) / 2, yb = Math.min(g0[1], g3[1]); if (lite) { addP(k, col, box(.14, .1, .18, s * (W / 2 + .07), P.pb[0] - .12, P.mz, col)); addWheel(k, s * (W / 2 - .1), P.wr, P.wz, P.wr, .22); addWheel(k, s * (W / 2 - .1), P.wr, -P.wz, P.wr, .22); continue; }
     k.chrome.push(box(.012, .02, g0[0] - g3[0], s * (W / 2 + .004), yb - .03, mz, 0)); // chrome belt line under the windows
     k.trim.push(box(.02, (P.glass[1][1] + P.glass[2][1]) / 2 - yb - .04, .09, s * (W / 2 - .064), ((P.glass[1][1] + P.glass[2][1]) / 2 + yb) / 2, mz, 0x111111)); // B pillar
     for (const zz of [g0[0] - .04, mz, g3[0] + .12]) k.trim.push(box(.01, yb - .46, .012, s * (W / 2 + .003), (yb + .4) / 2, zz, 0x161616)); // door shut lines
@@ -1904,7 +1911,7 @@ function makeCarModel(col, type) {
     addWheel(k, s * (W / 2 - .1), P.wr, P.wz, P.wr, .22); addWheel(k, s * (W / 2 - .1), P.wr, -P.wz, P.wr, .22);
   }
   k.trim.push(box(.5, .12, .02, 0, .46, P.f + .05, 0xf2f2ee), box(.5, .12, .02, 0, .62, P.r - .05, 0xf2f2ee));
-  k.chrome.push(box(W * .44, .014, .02, 0, .63, P.f + .022, 0), box(W * .44, .014, .02, 0, .69, P.f + .022, 0), cyl(.035, .035, .16, -(W / 2 - .4), .3, P.r + .02, 0, Math.PI / 2, 0, 0, 10)); // grille slats, exhaust
+  if (!lite) k.chrome.push(box(W * .44, .014, .02, 0, .63, P.f + .022, 0), box(W * .44, .014, .02, 0, .69, P.f + .022, 0), cyl(.035, .035, .16, -(W / 2 - .4), .3, P.r + .02, 0, Math.PI / 2, 0, 0, 10)); // grille slats, exhaust
   const g0 = P.glass[0]; k.trim.push(box(.48, .012, .02, -.2, g0[1] + .03, g0[0] + .02, 0x0a0a0a, 0, .15), box(.44, .012, .02, .24, g0[1] + .03, g0[0] + .02, 0x0a0a0a, 0, .1)); // wipers
   const g = assemble(k); g.add(blob(W + .6, P.f - P.r + .8)); return g;
 }
@@ -3498,7 +3505,7 @@ function buildPlaceThemes() {
 function updateFest(dt) {
   crowdT.value += dt; const h = hourNow(); const on = w => typeof w === 'function' ? w(h) : Array.isArray(w[0]) ? w.some(([a, b]) => h >= a && h < b) : h >= w[0] && h < w[1];
   for (const c of crowdSets) c.im.visible = on(c.when);
-  if ((themeVT -= dt) < 0) { themeVT = .5; for (const t of themeVeh) t.g.visible = !t.taken && Math.abs(t.x - bus.x) < 350 * PERF.near[PERF.lvl] && Math.abs(t.z - bus.z) < 350 * PERF.near[PERF.lvl] && (!t.when || on(t.when)); } // parked vehicles at the places: only those near you are drawn
+  if ((themeVT -= dt) < 0) { themeVT = .5; { const R = 212 + 330 * PERF.near[PERF.lvl]; for (const c of farChunks) c.im.visible = Math.abs(c.x - bus.x) < R && Math.abs(c.z - bus.z) < R; } for (const t of themeVeh) t.g.visible = !t.taken && Math.abs(t.x - bus.x) < 350 * PERF.near[PERF.lvl] && Math.abs(t.z - bus.z) < 350 * PERF.near[PERF.lvl] && (!t.when || on(t.when)); } // parked vehicles at the places: only those near you are drawn
   const night = h < 6.3 || h > 18.2; if (festPts) { festPts.material.color.setScalar(night ? 1.15 : .8); festPts.material.size = (night ? .32 : .24) * S; /* points are not scaled with the miniature root */ } if (festStars) festStars.material.emissiveIntensity = night ? 1.6 : .2;
 }
 // street dogs napping on the footpaths and at the road edge (the bus steers round them), and cows ambling along the roadside
@@ -3695,13 +3702,15 @@ function instAll(geo, mat, list, y = 0, cast = true) { // one instanced mesh for
   if (!list.length) return null; const im = new THREE.InstancedMesh(geo, mat, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
   list.forEach((it, i) => { const s = it[3] || 1; im.setMatrixAt(i, m.compose(v.set(it[0], y, it[1]), q.setFromEuler(e.set(0, it[2], 0)), sc.set(s, s, s))); if (it[4] !== undefined) im.setColorAt(i, C(it[4])); });
   im.castShadow = cast; im.receiveShadow = true; im.userData.keep = true; root.add(im); return im; }
+const farChunks = []; // parked copies, drawn only near you
+function farCull(im, l) { if (!im || !l.length) return; let x = 0, z = 0; for (const it of l) { x += it[0]; z += it[1]; } farChunks.push({ im, x: x / l.length, z: z / l.length }); }
 function instChunks(geo, mat, list, size = 900, y = 0, cast = true) { // the same, cut into blocks so what is out of view is not drawn
   const g = new Map(); for (const it of list) { const k = Math.floor(it[0] / size) + ',' + Math.floor(it[1] / size); if (!g.has(k)) g.set(k, []); g.get(k).push(it); }
   const out = []; for (const l of g.values()) out.push([instAll(geo, mat, l, y, cast), l]); return out; }
 const geoOf = (list) => mergeGeometries(list.map(g => { if (g.attributes.uv) g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }));
 function bakeVeh(T, instHex) { // a vehicle model flattened into one geometry (its paint of colour instHex, if given, into a second one to colour per copy)
   T.updateMatrixWorld(true); const rest = [], paint = [];
-  T.traverse(o => { if (!o.isMesh || o.material === shadowMat) return; const g = o.geometry.clone().applyMatrix4(o.matrixWorld); if (g.attributes.uv) g.deleteAttribute('uv');
+  T.traverse(o => { if (!o.isMesh || o.material === shadowMat) return; if (o.parent?.isLOD && o !== o.parent.levels[o.parent.levels.length - 1].object) return; /* parked copies get the cheap wheels */ const g = o.geometry.clone().applyMatrix4(o.matrixWorld); if (g.attributes.uv) g.deleteAttribute('uv');
     const mt = o.material, isPaint = instHex !== undefined && mt.color && mt.color.getHex() === instHex && !mt.vertexColors;
     if (!g.attributes.color || isPaint || !mt.vertexColors) { const c = isPaint ? new THREE.Color(1, 1, 1) : mt === glassMat ? C(0x1c262e) : mt.emissive && mt !== glassMat && mt.color ? mt.color.clone().multiplyScalar(.8) : (mt.color || C(0x777777)).clone(), n = g.attributes.position.count, a = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); }
@@ -3991,10 +4000,10 @@ function buildParking() {
       for (let k = 0; k < n; k++) { const px = x + tx * k * 2.9 - tz * off, pz = z + tz * k * 2.9 + tx * off; if (!clearOf(px, pz, 1.5) || inBuilding(px, pz) || obsAt(px, pz, .5)) break;
         autos.push([px, pz, Math.atan2(-tx, -tz)]); taken.push([px, pz, 1.5]); addObs(px, pz, .9, 'C'); ok++; if (k < 3 && rnd() < .7) drivers.push([px - tz * 1.0, pz + tx * 1.0, rnd() * 6.28, pick([0xa8b6c2, 0x9fb0bf, 0xc8c2b0])]); }
       if (ok) picked.push([x, z]); } }
-  types.forEach((ty, i) => { if (!sets[i].length) return; const T = carTpl[ty] ||= makeCarModel(TPL_PAINT, ty), g = bakeVeh(T, TPL_PAINT), pm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .35, metalness: .3 }), rm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .2 });
-    const pc = g.paint ? instChunks(g.paint, pm, sets[i]) : [], rc = instChunks(g.rest, rm, sets[i].map(q => q.slice(0, 4))); // the same items in the same order: chunk j, copy n is the same car in both
+  types.forEach((ty, i) => { if (!sets[i].length) return; const T = carTplLite[ty] ||= makeCarModel(TPL_PAINT, ty, true), g = bakeVeh(T, TPL_PAINT), pm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .35, metalness: .3 }), rm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .2 });
+    const pc = g.paint ? instChunks(g.paint, pm, sets[i], 300) : [], rc = instChunks(g.rest, rm, sets[i].map(q => q.slice(0, 4)), 300); for (const [im, l] of pc.concat(rc)) farCull(im, l); // the same items in the same order: chunk j, copy n is the same car in both
     rc.forEach(([im, l], j) => l.forEach((it, n) => parkable(it[0], it[1], it[2], ty === 'suv' ? 'suv' : 'car', () => { hideInst(im, n); if (pc[j]) hideInst(pc[j][0], n); dropObs(it[0], it[1], 2.3); }))); });
-  if (autos.length) { const sk = 0x6b4a32, g = bakeVeh(autoTpl[sk] ||= makeAutoModel(sk)); instChunks(g.rest, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .15 }), autos).forEach(([im, l]) => l.forEach((it, n) => parkable(it[0], it[1], it[2], 'auto', () => { hideInst(im, n); dropObs(it[0], it[1], 1.2); }))); addCrowd(drivers, [6, 22]); }
+  if (autos.length) { const sk = 0x6b4a32, g = bakeVeh(autoTpl[sk] ||= makeAutoModel(sk)); instChunks(g.rest, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .15 }), autos, 300).forEach(([im, l]) => (farCull(im, l), l).forEach((it, n) => parkable(it[0], it[1], it[2], 'auto', () => { hideInst(im, n); dropObs(it[0], it[1], 1.2); }))); addCrowd(drivers, [6, 22]); }
 }
 // -- Onam: pookalams in front of houses, shops and temples, strings of lights along the main roads, greeting arches over them
 function buildOnam(K) {
