@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101m'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101n'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -4047,19 +4047,20 @@ function taxiSeat() { const f = taxiFig; if (!f) return; f.g.removeFromParent();
 function taxiSide(d) { const rx = Math.cos(bus.h), rz = -Math.sin(bus.h); return [bus.x - rx * d, bus.z - rz * d]; } // the kerb side (traffic keeps left)
 function taxiSay(s, t = 5) { taxi.msg = s; taxi.msgT = t; taxiUI(); }
 function taxiUI() {
-  const el = $('taxi'); if (!el) return; const j = taxi.job, o = taxi.offer, show = taxi.on && (o || j || taxi.msgT > 0);
-  el.hidden = !show; if (!show) return; $('txBtns').hidden = !o;
+  const el = $('taxi'); if (!el) return; const j = taxi.job, o = taxi.offer;
+  el.hidden = !taxi.on; if (!taxi.on) return; $('txBtns').hidden = !o;
   let h = '';
   if (o) h = `<b>${o.kind === 'auto' ? 'Auto' : 'Taxi'} request</b><div>Waiting ${/^near |^the /.test(o.pname) ? o.pname.replace(/^the /, 'at the ') : 'at ' + o.pname}</div><div>To ${o.dname}</div><div>About ${fmtDist(o.est)} · ₹${o.fare}</div>`;
   else if (j && j.stage !== 'ride') h = `<b>Pick up</b><div>${j.pname}</div><div>${fmtDist(Math.hypot(j.px - bus.x, j.pz - bus.z))} away · stop beside them</div>`;
   else if (j) { const done = Math.max(0, (bus.odo || 0) - j.odo0); h = `<b>To ${j.dname}</b><div>Ride ${fmtDist(done)} · ₹${j.fare}</div><div>${fmtDist(Math.hypot(j.dx - bus.x, j.dz - bus.z))} to go</div>`; }
-  else h = taxi.msg;
+  else if (taxi.msgT > 0) h = taxi.msg; else if (!taxiKind()) h = 'Taxi service on · take the auto or the taxi for requests'; else h = 'Waiting for a request…';
   if (!o) h += `<small>Taxi earnings ₹${taxi.earned} · ${taxi.trips} trip${taxi.trips === 1 ? '' : 's'}</small>`;
   $('txBody').innerHTML = h; }
 function setTaxi(on) {
   taxi.on = on; if (!on) { if (taxi.job) taxiCancel(''); taxi.offer = null; }
-  taxi.t = 5 + Math.random() * 10; const b = $('bTaxi'); if (b) { b.textContent = 'Taxi service: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on); }
-  taxi.msgT = 0; if (on) taxiSay(taxiKind() ? 'Taxi service on: requests will come in as you drive' : 'Taxi service on: switch to the autorickshaw or the taxi (V) to get requests', 4); taxiUI(); }
+  if (on && !taxiKind() && !taxi.job) setVehicle('taxi'); // the service is for the working vehicles: turning it on in the bus or your own car takes the taxi
+  taxi.t = 3 + Math.random() * 5; const b = $('bTaxi'); if (b) { b.textContent = 'Taxi service: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on); }
+  taxi.msgT = 0; if (on) taxiSay('Taxi service on · waiting for a request', 4); taxiUI(); }
 const STANDRX = /bus (stand|station|terminal|depot|stop)|ksrtc|railway station|rly station/i;
 function taxiOffer() { // most requests come from people getting off a bus or a train (bus stops, bus stands, stations); the rest from anywhere nearby
   const kind = taxiKind(); if (!kind) return false; const [a, b, c, d] = bounds, M = 80, rMax = kind === 'auto' ? 1200 : 1700;
@@ -4086,7 +4087,7 @@ function taxiChime() { if (!ac || muted) return; const t = ac.currentTime; for (
 function taxiAccept() { const o = taxi.offer; if (!o) return; taxi.offer = null;
   taxi.job = { kind: o.kind, veh: VP.k, stage: 'pick', px: o.px, pz: o.pz, ph: o.ph, pname: o.pname, dx: o.dx, dz: o.dz, dname: o.dname, est: o.est, fare: o.fare, odo0: 0 };
   navTo(o.px, o.pz, 'Passenger ' + o.pname); taxiFigAt(o.px, o.pz, o.ph).mode = 'wait'; taxiUI(); }
-function taxiReject() { if (!taxi.offer) return; taxi.offer = null; taxi.t = 15 + Math.random() * 25; taxiUI(); }
+function taxiReject() { if (!taxi.offer) return; taxi.offer = null; taxi.t = 8 + Math.random() * 14; taxiUI(); }
 function taxiCancel(why) { // the booking is dropped: no route, and a passenger already aboard gets out here
   const j = taxi.job; if (!j) return; taxi.job = null; if (nav) clearNav();
   if (taxiFig) { if (taxiFig.mode === 'ride') { const [x, z] = taxiSide(2.2); taxiFigAt(x, z, bus.h + Math.PI / 2); } taxiFig.mode = 'leave'; taxiFig.t = 0; }
@@ -4101,7 +4102,7 @@ function updateTaxi(dt) {
       else if (L > .05) { const sp = Math.min(L, 1.3 * dt); f.x += dx / L * sp; f.z += dz / L * sp; if (f.mode === 'walk') f.h = Math.atan2(dx, dz); f.g.position.set(f.x, elevAt(f.x, f.z) + Math.abs(Math.sin(f.t * 7)) * .03, f.z); f.g.rotation.y = f.h; } } }
   if (!taxi.on) return;
   const kind = taxiKind();
-  if (taxi.offer) { if ((taxi.offer.ttl -= dt) < 0 || !kind || kind !== taxi.offer.kind) { taxi.offer = null; taxi.t = 12 + Math.random() * 20; taxiUI(); } }
+  if (taxi.offer) { if ((taxi.offer.ttl -= dt) < 0 || !kind || kind !== taxi.offer.kind) { taxi.offer = null; taxi.t = 8 + Math.random() * 12; taxiUI(); } }
   const j = taxi.job;
   if (!j && !taxi.offer) { if (kind && !bus.broken && (taxi.t -= dt) < 0) { if (!taxiOffer()) taxi.t = 8; } }
   if (j) {
@@ -4122,7 +4123,7 @@ function startRide() { const j = taxi.job; if (!j) return; j.stage = 'ride'; j.o
 function taxiDrop() { const j = taxi.job; if (!j) return; taxi.job = null; if (nav) clearNav();
   const [x, z] = taxiSide(2.2); taxiFigAt(x, z, bus.h + Math.PI / 2).mode = 'leave'; taxiFig.t = 0;
   bus.fare += j.fare; taxi.earned += j.fare; taxi.trips++; const km = Math.max(j.road || 0, (bus.odo || 0) - j.odo0);
-  taxiChime(); taxi.t = 15 + Math.random() * 25; taxiSay(`<b>Paid ₹${j.fare}</b><div>${j.dname} · ${fmtDist(km)}</div>`, 6); }
+  taxiChime(); taxi.t = 6 + Math.random() * 12; taxiSay(`<b>Paid ₹${j.fare}</b><div>${j.dname} · ${fmtDist(km)}</div>`, 6); }
 function taxiRestore(s) { // carried over an area change
   if (!s) return; taxi.earned = s.e || 0; taxi.trips = s.n || 0; setTaxi(!!s.on); taxi.msgT = 0;
   const j = s.j; if (!j || j.veh !== VP.k) { taxiUI(); return; } taxi.job = j;
