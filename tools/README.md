@@ -56,3 +56,7 @@ The game loads one area of the city at a time from `../regions/`. These scripts 
 - **`zoo/zoo.json`:** extra zoo data used by `post_lm.py`.
 
 The data comes from © OpenStreetMap contributors, under the ODbL licence, and Google Open Buildings, under CC BY 4.0.
+
+## City map for the big map
+
+After any area file changes, run `python3 tools/build_citymap.py` to rebuild `regions/city.json` (places and main roads of the whole city, used for search, teleport and directions). `build_single.py` packs it into the single file.
