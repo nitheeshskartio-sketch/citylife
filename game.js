@@ -12,7 +12,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const S = 0.1; // miniature scale: 1 scene unit = 10 real metres
 const $ = id => document.getElementById(id);
-const setLoad = (t, f) => { $('loadmsg').textContent = t; $('loadbar').style.width = Math.round(f * 100) + '%'; };
+const setLoad = (t, f) => { const sw = $('switch'), m = $('loadmsg') || sw?.querySelector('.lmsg'), b = $('loadbar') || sw?.querySelector('.ltrack i'); if (m) m.textContent = t; if (b) b.style.width = Math.round(f * 100) + '%'; }; // the first loading screen, or the one shown when the area changes
 const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 let seed = 12345;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -35,7 +35,10 @@ const scene = new THREE.Scene();
 const root = new THREE.Group(); root.scale.setScalar(S); scene.add(root);
 // ---------- hills (the Ponmudi road): an area may carry ground heights; every vertex drawn is lifted by the height under it, so the roads,
 // buildings, trees, people and vehicles laid out on flat ground all follow the hills (the map data stays flat, the physics stays 2D) ----------
-let TERR = null; const terrU = { uTerrT: { value: [null] }, uTerrB: { value: new THREE.Vector4(0, 0, 1, S) }, uTerrN: { value: new THREE.Vector4(1, 1, 0, 0) } };
+// three.js copies a material's uniforms when it first compiles it, so these values are plain objects that the copy keeps by reference (not a Vector4
+// or an Array, which would be cloned): every material then follows the ground of the area you are in, also after the area changes in place
+const uv4 = (x, y, z, w) => ({ x, y, z, w, set(a, b, c, d) { this.x = a; this.y = b; this.z = c; this.w = d; return this; } });
+let TERR = null; const terrU = { uTerrT: { value: { 0: null, length: 1 } }, uTerrB: { value: uv4(0, 0, 1, S) }, uTerrN: { value: uv4(1, 1, 0, 0) } };
 THREE.ShaderChunk.common += `
 uniform sampler2D uTerrT[1]; uniform vec4 uTerrB; uniform vec4 uTerrN;
 float terrT_(ivec2 p) { return texelFetch(uTerrT[0], clamp(p, ivec2(0), ivec2(uTerrN.xy) - 1), 0).r; }
@@ -311,7 +314,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270102a'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270102b'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -333,19 +336,26 @@ function writeSave() { if (!REGION || switching || !bus || bus.x === undefined) 
 function startOver() { try { localStorage.removeItem(SAVE_KEY); sessionStorage.removeItem('triv-trip'); sessionStorage.removeItem('triv-shot'); } catch (e) {} switching = true; window.name = ''; try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} location.reload(); }
 function tripState(extra) { return Object.assign({ nav: nav && !nav.arrived ? [Math.round(nav.dest.x), Math.round(nav.dest.z), nav.dest.name] : undefined, dmg: bus.dmgBy ? Object.assign({}, bus.dmgBy, { [VP.k]: [bus.dmg, bus.broken] }) : undefined, r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, veh: VP.k, ssn: SEASON || undefined, taxi: taxiState(), clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
 const LOAD_TIPS = ['Press F to get out and walk, and F again by a vehicle to get in', 'Hold Space for the handbrake', 'Press C to change the camera', 'Hold Shift to run when on foot', 'Brake before a bend: the nose dips and the car turns in', 'Go easy over the speed humps, or the wheels leave the road'];
-function switchRegion(r, st) {
-  if (switching) return;
-  { let log = []; try { log = JSON.parse(sessionStorage.getItem('triv-sw') || '[]'); } catch (e) {} const now = Date.now(); log = log.filter(t => now - t < 40000); // never reload in a loop
-    if (log.length >= 4) return; log.push(now); try { sessionStorage.setItem('triv-sw', JSON.stringify(log)); } catch (e) {} }
-  switching = true;
-  let shot = ''; try { composer.render(0); shot = renderer.domElement.toDataURL('image/jpeg', .72); sessionStorage.setItem('triv-shot', shot); } catch (e) {} // the last picture, kept on screen until the next area is ready
-  try { sessionStorage.setItem('triv-next', r.name || ''); } catch (e) {}
-  // a loading screen over the last picture (blurred and dimmed): where you are going, a moving bar, and a tip; the next page shows the same until it is ready
-  const ov = document.createElement('div'); ov.id = 'switch'; ov.className = 'trans'; if (shot) ov.style.setProperty('--shot', `url(${shot})`);
+const swLog = []; // times of the recent area changes: never more than 4 in 40 s (a guard against going back and forth at an edge)
+async function switchRegion(r, st) { // the next area is built in place, without reloading the page: the shaders, vehicle models, sounds and settings all stay
+  if (switching) return; { const now = Date.now(); while (swLog.length && now - swLog[0] > 40000) swLog.shift(); if (swLog.length >= 4) return; swLog.push(now); }
+  switching = true; if (engG) engG.gain.value = 0;
+  let shot = ''; try { composer.render(0); shot = renderer.domElement.toDataURL('image/jpeg', .72); } catch (e) {} // the last picture, kept on screen (blurred) until the next area is ready
+  // a loading screen over the last picture: where you are going, how far along it is, and a tip
+  const ov = document.createElement('div'); ov.id = 'switch'; ov.className = 'trans det'; if (shot) ov.style.setProperty('--shot', `url(${shot})`);
   ov.innerHTML = `<div><p class="lk">Now entering</p><h1>${esc(r.name || 'Next area')}</h1><div class="ltrack"><i></i></div><div class="lmsg">Loading the streets…</div><div class="ltip">${esc(LOAD_TIPS[Math.floor(Math.random() * LOAD_TIPS.length)])}</div></div>`;
   document.body.appendChild(ov); requestAnimationFrame(() => ov.classList.add('on'));
-  const js = JSON.stringify(st); let kept = false; try { sessionStorage.setItem('triv-trip', js); kept = sessionStorage.getItem('triv-trip') === js; } catch (e) {} try { window.name = 'triv-trip:' + js; } catch (e) {}
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign({}, st, { v: 0, t: Date.now() }))); } catch (e) {}
+  await new Promise(q => setTimeout(q, 280)); // the screen fades in before the old area is taken down
+  try {
+    const old = resetArea(); await buildArea(st); disposeUnused(old);
+    last = performance.now(); switching = false; $('area').textContent = REGION.name;
+    ov.classList.remove('on'); setTimeout(() => ov.remove(), 300);
+  } catch (err) { console.error('area change in place failed, reloading', err); reloadTo(r, st, shot); }
+}
+function reloadTo(r, st, shot) { // the fallback: hand the trip over in the tab's storage and load the page again
+  try { if (shot) sessionStorage.setItem('triv-shot', shot); sessionStorage.setItem('triv-next', r.name || ''); } catch (e) {}
+  const js = JSON.stringify(st); let kept = false; try { sessionStorage.setItem('triv-trip', js); kept = sessionStorage.getItem('triv-trip') === js; } catch (e) {} try { window.name = 'triv-trip:' + js; } catch (e) {}
   const h = kept ? '' : '#trip=' + encodeURIComponent(js); // the address carries it only when storage is refused
   setTimeout(() => { try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { if (h) try { location.hash = h; } catch (e2) {} } try { location.reload(); } catch (e) { location.href = location.href.split('#')[0] + h; } }, 80);
 }
@@ -5928,7 +5938,8 @@ function initMapUI() {
 
 // ---------- input ----------
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return; if (!$('bigmap').hidden) { if (e.code === 'Escape' || e.code === 'KeyG' || e.code === 'KeyM') { e.preventDefault(); closeMap(); } return; } // the big map is open: no driving
+  if (e.target.tagName === 'INPUT') return; if (switching) { keys[e.code] = true; return; } // held keys still count once the next area is up
+  if (!$('bigmap').hidden) { if (e.code === 'Escape' || e.code === 'KeyG' || e.code === 'KeyM') { e.preventDefault(); closeMap(); } return; } // the big map is open: no driving
   if ((e.code === 'KeyG' || e.code === 'KeyM') && !e.repeat && !$('menu').classList.contains('open')) { openMap(); return; }
   if (e.code === 'Escape' || e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleMenu(); return; }
   if ($('menu').classList.contains('open')) { // the menu is open: the keys move through it, nothing drives
@@ -6005,6 +6016,38 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 
 // ---------- boot ----------
 function keepAdded(fn) { const n0 = root.children.length; fn(); for (let i = n0; i < root.children.length; i++) root.children[i].userData.keep = true; }
+// ---------- changing area in place: everything built for one area is taken down, and its state set back to how a fresh page has it ----------
+let areaBase = null, AREA0 = null; // the scene as it was before any area was built; the starting state of you, on foot, and the taxi work
+const resOf = (o, set) => o.traverse(q => { if (q.geometry) set.add(q.geometry); // the geometry, materials and textures an object draws with
+  for (const m of [].concat(q.material || [])) { set.add(m); for (const k in m) if (m[k]?.isTexture) set.add(m[k]); if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k].value; if (v?.isTexture) set.add(v); else if (Array.isArray(v)) v.forEach(x => x?.isTexture && set.add(x)); } } });
+function resetArea() {
+  if (VP.foot) footMode(false); if (pvMesh) { pvMesh.removeFromParent(); poolModel(pvMesh); pvMesh = null; } // your vehicle's model goes back to the pool, to be used again
+  while (leftVehs.length) removeLeft(leftVehs[0], true); taxiFigRemove(); clearNav(); if (sirenOsc) sirenOn(false);
+  const old = new Set();
+  for (const [base, par] of [[areaBase.root, root], [areaBase.scene, scene]]) for (const o of par.children.slice()) if (!base.has(o)) { resOf(o, old); o.traverse(q => { if (q.isInstancedMesh || q.isLight) q.dispose?.(); }); o.removeFromParent(); }
+  if (TERR) { old.add(terrU.uTerrT.value[0]); terrU.uTerrT.value[0] = null; terrU.uTerrN.value.z = 0; } TERR = null;
+  KEEP_ARRAYS = true; GEOS.length = 0; D = null; _wp = null; seaGrid = null; roadGrid = null; RG = null; forestGrid = null; localEnds = null; mapImg = null;
+  stops = []; links = []; jAdj = []; roadsP = []; routeS = []; bHash.clear(); bPolys.length = 0; oHash.clear(); rHash.clear(); flyEnds.clear(); lampReg.clear(); tiles.clear(); tileQ = []; tileT = 0;
+  forestDim = 0; showerT = 60; showerOn = 0; showerAmt = 0; hillGroundMat = null; pillarsMoved = 0; flyProf = null; bldMoved = bldDropped = 0;
+  stopPin = null; nextStopRef = null; HUMPS.length = 0; humpHash.clear(); locals.length = 0; SIGNS.length = 0; signT = 0; vehicles.length = 0;
+  CROSS.length = 0; bridgeOpen = 0; train = null; templeLamps = null; zooAnimals.length = 0; zooBirds = null; zooC = null; airT = 0; airPlane = null; airRW = null;
+  adMat = null; streetLamps.length = 0; roofSpots.length = 0; rainSys = null; puddles = null; roadMat = null; lightning = 0;
+  police = null; polices.length = 0; crossers.length = 0; crossT = 0; crowdSets = []; festPts = null; festStars = null; busyHere = [];
+  themeVeh.length = 0; themeVT = 0; themeStats = null; dogs.length = 0; wild.length = 0; herds.length = 0; wildT = 0; wildMeetT = 90; wildSolid = [];
+  blockers.length = 0; dynObs.length = 0; lcross = []; thruTrains = []; procs = []; procT = 45; bellT = 0; areaTags = new Set(); temples = []; onamPts = null; seaPts = []; seaT = 0;
+  farChunks.length = 0; signals.length = 0; sigOfJ.clear(); specials.length = 0; specT = 25; peds.length = 0; pedsByRoute.clear(); pedIM = {}; riders.length = 0;
+  busG = null; busWheels = []; doorPanel = headL = busGlass = undefined; busBeam = null; busKids = null; decals.length = 0; smoke.length = 0;
+  skidIM = null; skidN = 0; smokeP = []; footFx.length = 0; parkedVeh.length = 0; labels = []; cinePts = []; cineIdx = -1; navIdx = []; tea.people.length = 0; tea.signs.length = 0;
+  for (const [o, o0] of [[bus, AREA0.bus], [FOOT, AREA0.FOOT], [taxi, AREA0.taxi]]) { for (const k in o) delete o[k]; Object.assign(o, structuredClone(o0)); }
+  VP = VEHS[0]; camSnap = false; CB.t = 0;
+  return old;
+}
+function disposeUnused(old) { // after the new area is built: free what the old one used and the new one does not (shared models, materials and textures stay)
+  const keep = new Set(ENVS); resOf(scene, keep); for (const a of Object.values(vehPool)) for (const m of a) resOf(m, keep); if (footRigG) resOf(footRigG, keep);
+  for (const m of Object.values(matCache)) keep.add(m); for (const [m] of envMats) if (m.userData.perm) keep.add(m);
+  let n = 0; for (const x of old) if (x && !keep.has(x)) { x.dispose(); if (x.isMaterial) x.userData.gone = true; n++; }
+  for (let i = envMats.length - 1; i >= 0; i--) if (envMats[i][0].userData.gone) envMats.splice(i, 1);
+  return n; }
 async function start(saved) {
   const dog = setTimeout(() => { const m = $('loadmsg'); if ($('load') && m && !/Could not/.test(m.textContent)) m.textContent += ' (this is taking very long: reload the page; if it keeps happening, the browser may be short of memory or graphics power)'; }, 45000);
   renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); const m = $('loadmsg'); if (m) m.textContent = 'Could not start: the graphics card stopped (WebGL context lost). Reload the page.'; }, { once: true });
@@ -6012,53 +6055,59 @@ async function start(saved) {
     setLoad('Loading the map of Thiruvananthapuram…', .05);
     const trip = readTrip(); if (trip) saved = Object.assign({}, saved || {}, trip); else if (!saved || saved.x === undefined) { const sv = readSave(); if (sv) saved = Object.assign({}, saved || {}, sv); } SEASON = saved && saved.ssn ? 1 : 0;
     REGIONS = window.TRIV_REGIONS ? TRIV_REGIONS.index : await (await fetch('regions/index.json?v=' + BUILD, { cache: 'no-cache' })).json();
-    let rid = saved && REGIONS.some(r => r.id === saved.r) ? saved.r : null;
-    if (saved && saved.x !== undefined) { const at = regionAt(saved.x, saved.z); if (at && at.id !== rid) rid = at.id; } // a trip saved with an older map: the area that really holds the spot
-    if (!rid && saved && saved.x !== undefined) rid = regionAt(saved.x, saved.z)?.id;
-    if (!rid) { saved = null; rid = (REGIONS.find(r => r.name === 'East Fort') || REGIONS[0]).id; }
-    REGION = REGIONS.find(r => r.id === rid);
-    $('loadh').textContent = REGION.name; setLoad(`Loading ${REGION.name}…`, .08);
     CITY = window.TRIV_REGIONS ? TRIV_REGIONS.city : await fetch('regions/city.json?v=' + BUILD, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
-    D = await loadRegionData(rid); setupTerrain(); // each area of the city is its own map file; the single-file version carries them all inside
     await document.fonts.load('800 40px "Baloo Chettan 2"', 'പാളയം').catch(() => {});
-    route = V(D.route); rcum = cumul(route); RLEN = rcum[rcum.length - 1]; routeS = V(D.routeS);
-    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
-    for (const r of D.roads) { const f = r[5]; for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); z0 = Math.min(z0, f[i + 1]); z1 = Math.max(z1, f[i + 1]); } }
-    bounds = D.box ? D.box.slice() : [x0 - 10, z0 - 10, x1 + 10, z1 + 10]; // the wall stands on these edges
-    setLoad('Laying the roads…', .15); await frame(); keepAdded(() => { if (!TERR) buildGround(); buildRoads(); if (TERR) buildGround(); buildWaterWalls(); }); // on the hills the ground is laid after the roads, to tuck it under them
-    setLoad(`Raising ${D.buildings.length.toLocaleString()} buildings and shops…`, .3); await frame(); buildBuildings(); indexRoadTiles(); buildBridges(); buildRailway();
-    setLoad('Building landmarks…', .5); await frame(); buildLandmarks(); buildFamous(); buildStops();
-    setLoad('Planting coconut palms…', .6); await frame(); buildGreenery();
-    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildWild(); buildFestivals(); buildBusySpots(); buildPlaceThemes(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); addCityPlaces(); initMapUI(); if (saved?.nav) navTo(...saved.nav);
-    { setLoad('Checking every road is clear…', .95); await frame(); const dyn = new Set([busG, rainSys, puddles, ...Object.values(pedIM), ...vehicles.map(v => v.mesh), ...specials.map(v => v.mesh), ...wild.map(a => a.m)].filter(Boolean)); if (train) for (const k in train) if (train[k]?.isObject3D) dyn.add(train[k]);
-      const tSw = performance.now(), sw = sweepRoads(dyn), nSplit = splitStatic(dyn); console.info("road sweep", sw, Math.round(performance.now() - tSw) + " ms", 'split', nSplit, 'tiles', tiles.size); freeGeoArrays(); }
-    roadLifeSetup();
-    applyClock(true); sizeRT(); toggleTilt(); toggleTilt(); toggleTilt();
-    if (!saved || saved.x === undefined) { // a fresh start: at East Fort, or in the middle of the area
-      const c = D.region ? D.region.cell : [0, 0, 0, 0], ef = REGION.name === 'East Fort' ? PLACES[0] : null;
-      if (ef) spawnNear((ef[2] - 76.949) * 111320 * Math.cos(8.4935 * Math.PI / 180), -(ef[1] - 8.4935) * 110574); else spawnNear((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); }
-    if (saved && saved.go) { spawnAt(saved.x, saved.z); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; } }
-    else if (saved && saved.x !== undefined) { Object.assign(bus, { x: saved.x, z: saved.z, h: saved.h, v: saved.v || 0, fare: saved.fare || 0, rdir: saved.rdir || 1 }); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; rateIdx = saved.clk[2] ?? rateIdx; $('bRate').textContent = RATES[rateIdx][1]; applyClock(true); } if (saved.auto) toggleAuto(); setDest(); }
-    if (saved?.dmg) bus.dmgBy = Object.assign({}, saved.dmg, { [VP.k]: saved.dmg[VP.k] || [0, false] }); if (saved?.fare) bus.fare = saved.fare; setVehicle(saved?.veh || 'bus'); taxiRestore(saved?.taxi); /* money goes with you on a teleport too */ if (saved?.x !== undefined) camSnap = true;
-    camera.position.copy(worldV(bus.x, 40, bus.z - 60)); camPos.copy(camera.position);
-    setCam(saved?.cam ?? 0);
+    areaBase = { root: new Set(root.children), scene: new Set(scene.children) }; AREA0 = { bus: structuredClone(bus), FOOT: structuredClone(FOOT), taxi: structuredClone(taxi) }; for (const [m] of envMats) m.userData.perm = true; // what stays when the area changes
+    initMapUI(); toggleTilt(); toggleTilt(); toggleTilt();
+    await buildArea(saved);
     window.claude?.hot?.snapshot?.(() => tripState());
     setInterval(writeSave, 5000); addEventListener('pagehide', writeSave); document.addEventListener('visibilitychange', () => { if (document.hidden) writeSave(); }); // keep progress
-    $('area').textContent = REGION.name; try { sessionStorage.removeItem('triv-shot'); } catch (e) {}
-    { // send every scenery piece to the GPU once, so the JavaScript copies of its vertices can be freed; afterwards only nearby tiles are drawn
-      const fc = []; for (const t of tiles.values()) t.detail.visible = t.mid.visible = true; root.traverse(o => { if (o.userData.tile && o.frustumCulled) { o.frustumCulled = false; fc.push(o); } });
-      renderer.render(scene, camera); fc.forEach(o => o.frustumCulled = true); }
-    setLoad('Building the streets around the bus…', .97); await frame(); updateTiles(0, true); for (const t of tileQ.slice()) if (t.d < 150) while (!stepTile(t, Infinity)); updateTiles(0, true); // the rest stream in while you play
-    setLoad('Getting everything ready…', .99); await frame(); warmUp(); setGfx(gfx);
     setLoad('Ready', 1); setTimeout(() => { const l = $('load'); l.classList.add('gone'); setTimeout(() => l.remove(), 450); }, 250); // fade the loading screen out
     loop();
   } catch (err) { console.error(err); $('loadmsg').textContent = 'Could not start: ' + err.message; }
   clearTimeout(dog);
 }
+async function buildArea(saved) { // everything one area of the city is made of, and where you are in it: run at the start, and again (after resetArea) on each change of area
+  let rid = saved && REGIONS.some(r => r.id === saved.r) ? saved.r : null;
+  if (saved && saved.x !== undefined) { const at = regionAt(saved.x, saved.z); if (at && at.id !== rid) rid = at.id; } // a trip saved with an older map: the area that really holds the spot
+  if (!rid && saved && saved.x !== undefined) rid = regionAt(saved.x, saved.z)?.id;
+  if (!rid) { saved = null; rid = (REGIONS.find(r => r.name === 'East Fort') || REGIONS[0]).id; }
+  REGION = REGIONS.find(r => r.id === rid);
+  if ($('loadh')) $('loadh').textContent = REGION.name; setLoad(`Loading ${REGION.name}…`, .08);
+  D = await loadRegionData(rid); setupTerrain(); // each area of the city is its own map file; the single-file version carries them all inside
+  route = V(D.route); rcum = cumul(route); RLEN = rcum[rcum.length - 1]; routeS = V(D.routeS);
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (const r of D.roads) { const f = r[5]; for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); z0 = Math.min(z0, f[i + 1]); z1 = Math.max(z1, f[i + 1]); } }
+  bounds = D.box ? D.box.slice() : [x0 - 10, z0 - 10, x1 + 10, z1 + 10]; // the wall stands on these edges
+  setLoad('Laying the roads…', .15); await frame(); keepAdded(() => { if (!TERR) buildGround(); buildRoads(); if (TERR) buildGround(); buildWaterWalls(); }); // on the hills the ground is laid after the roads, to tuck it under them
+  setLoad(`Raising ${D.buildings.length.toLocaleString()} buildings and shops…`, .3); await frame(); buildBuildings(); indexRoadTiles(); buildBridges(); buildRailway();
+  setLoad('Building landmarks…', .5); await frame(); buildLandmarks(); buildFamous(); buildStops();
+  setLoad('Planting coconut palms…', .6); await frame(); buildGreenery();
+  setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildWild(); buildFestivals(); buildBusySpots(); buildPlaceThemes(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); addCityPlaces(); if (saved?.nav) navTo(...saved.nav);
+  { setLoad('Checking every road is clear…', .95); await frame(); const dyn = new Set([busG, rainSys, puddles, ...Object.values(pedIM), ...vehicles.map(v => v.mesh), ...specials.map(v => v.mesh), ...wild.map(a => a.m)].filter(Boolean)); if (train) for (const k in train) if (train[k]?.isObject3D) dyn.add(train[k]);
+    const tSw = performance.now(), sw = sweepRoads(dyn), nSplit = splitStatic(dyn); console.info("road sweep", sw, Math.round(performance.now() - tSw) + " ms", 'split', nSplit, 'tiles', tiles.size); freeGeoArrays(); }
+  roadLifeSetup();
+  applyClock(true); sizeRT();
+  if (!saved || saved.x === undefined) { // a fresh start: at East Fort, or in the middle of the area
+    const c = D.region ? D.region.cell : [0, 0, 0, 0], ef = REGION.name === 'East Fort' ? PLACES[0] : null;
+    if (ef) spawnNear((ef[2] - 76.949) * 111320 * Math.cos(8.4935 * Math.PI / 180), -(ef[1] - 8.4935) * 110574); else spawnNear((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); }
+  if (saved && saved.go) { spawnAt(saved.x, saved.z); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; } }
+  else if (saved && saved.x !== undefined) { Object.assign(bus, { x: saved.x, z: saved.z, h: saved.h, v: saved.v || 0, fare: saved.fare || 0, rdir: saved.rdir || 1 }); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; rateIdx = saved.clk[2] ?? rateIdx; $('bRate').textContent = RATES[rateIdx][1]; applyClock(true); } if (saved.auto) toggleAuto(); setDest(); }
+  if (saved?.dmg) bus.dmgBy = Object.assign({}, saved.dmg, { [VP.k]: saved.dmg[VP.k] || [0, false] }); if (saved?.fare) bus.fare = saved.fare; setVehicle(saved?.veh || 'bus'); taxiRestore(saved?.taxi); /* money goes with you on a teleport too */ if (saved?.x !== undefined) camSnap = true;
+  camera.position.copy(worldV(bus.x, 40, bus.z - 60)); camPos.copy(camera.position);
+  setCam(saved?.cam ?? 0);
+  $('area').textContent = REGION.name; try { sessionStorage.removeItem('triv-shot'); } catch (e) {}
+  { // send every scenery piece to the GPU once, so the JavaScript copies of its vertices can be freed; afterwards only nearby tiles are drawn
+    const fc = []; for (const t of tiles.values()) t.detail.visible = t.mid.visible = true; root.traverse(o => { if (o.userData.tile && o.frustumCulled) { o.frustumCulled = false; fc.push(o); } });
+    renderer.render(scene, camera); fc.forEach(o => o.frustumCulled = true); }
+  setLoad('Building the streets around the bus…', .97); await frame(); updateTiles(0, true); for (const t of tileQ.slice()) if (t.d < 150) while (!stepTile(t, Infinity)); updateTiles(0, true); // the rest stream in while you play
+  setLoad('Getting everything ready…', .99); await frame(); warmUp(); setGfx(gfx);
+}
 let last = performance.now(), mmT = 0;
 function loop() {
   requestAnimationFrame(loop);
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); perfFrame(now - last); last = now;
+  if (switching) { last = now; return; } // the area is being changed: the loading screen is up
   if (gamePaused()) { if (engG) engG.gain.value = 0; if ((mmT += dt) > .1) { mmT = 0; drawBigMap(); if ($('menu').classList.contains('open')) pmInfoText(); } composer.render(0); return; } // paused: the world stands still until the menu or map is closed
   const jsT0 = performance.now(); renderer.info.reset();
   windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(PERF.lvl >= 3 ? 3 : 5); updateLife(dt); updateTrain(dt); updateRoadLife(dt); updateTaxi(dt); updateSignals(dt); updateSpecials(dt); if (VP.foot) updateFoot(dt); else updateBus(dt); updateFootFx(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt); camBlendApply(dt);

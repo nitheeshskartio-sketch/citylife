@@ -53,6 +53,10 @@ The game remembers where you were: your place, vehicle, its damage, fares, the c
 camera are saved in the browser every few seconds, and reopening the game carries on from there.
 **Start over** in the menu (tap it twice) clears that and starts again at East Fort.
 
+The city is cut into 113 areas. Drive (or walk) out of one and the next is built around you without
+reloading the page, behind a short loading screen, so the sound, your vehicle and the settings carry on;
+if that ever fails, the page reloads and carries on from the same place.
+
 **Graphics** in the menu (Display) picks Auto, High, Medium or Low: Auto lowers and raises the quality by
 itself as the frame rate changes; the others hold one level. **Performance readout** (or the <kbd>`</kbd> key)
 shows the frame rate, frame time, how long the game's work and the drawing take, memory, draw calls,
