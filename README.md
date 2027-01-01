@@ -6,6 +6,9 @@ A free-roam 3D drive through Thiruvananthapuram, built from real map data
 North of Nedumangad the road carries on through Vithura and Kallar and up the
 ghat road to Ponmudi: real heights, 21 numbered hairpins, dense forest and hill mist
 that is thickest at dawn and in the evening, with passing showers.
+The forest has wild elephants, gaur, sambar, spotted deer, wild boar, bonnet macaques
+and peafowl. Elephant herds sometimes cross the road or stand on it: traffic stops and
+waits, and so should you. A horn or a bump near an elephant earns a trumpet and a short charge.
 
 ## Run it
 

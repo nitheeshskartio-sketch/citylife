@@ -281,7 +281,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101f'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101g'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1585,7 +1585,7 @@ function humpAhead(x, z, hx, hz, dist) { // distance to the nearest hump ahead w
 // ---------- names from OpenStreetMap: boards on public buildings, street and junction name boards ----------
 // the bicycle model shared by all traffic: rear axle (bx,bz), heading rh, steer angle sa; cx,cz,th is where the vehicle should be on its lane
 // how heavy a road user is (tonnes): a crash is shared by weight
-const massOf = o => ({ bus: 12, lorry: 10, tanker: 11, mini: 1.6, schoolvan: 1.8, van: 1.8, car: 1.2, auto: .45, scooter: .2, bicycle: .1, cow: .5 })[o.t] ?? (o.heavy ? 9 : 1.4);
+const massOf = o => ({ bus: 12, lorry: 10, tanker: 11, mini: 1.6, schoolvan: 1.8, van: 1.8, car: 1.2, auto: .45, scooter: .2, bicycle: .1, cow: .5, elephant: 4.5, gaur: 1, sambar: .25, chital: .08, boar: .1 })[o.t] ?? (o.heavy ? 9 : 1.4);
 function dentOn(o, Q, cx, cz, hurt) { // a dent where it was hit
   if (!o.mesh || (o.dents ||= []).length >= 4) return; const c = Math.cos(Q.h), s = Math.sin(Q.h), dx = cx - Q.x, dz = cz - Q.z, lx = dx * c - dz * s, lz = dx * s + dz * c, L = (o.len || 4.2) / 2, hw = o.hw || .9, sz = clamp(.35 + hurt * .05, .35, 1.1);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz * .75), dentMat);
@@ -2211,6 +2211,7 @@ function updateTraffic(dt) {
     const lk = links[v.link], line = sigAhead(lk, v.link, v.dir, v.s, v.speed, v.len / 2 + .3);
     v.queued = line !== null || (behind && (behind.queued || behind.isBus && bus.doorOpen));
     for (const p of peds) { if (p.mode === 'hide' || p.inBus) continue; const dx = p.x - P.x, dz = p.z - P.z; if (Math.abs(dx) > 12 || Math.abs(dz) > 12) continue; const al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx); if (al > 0 && al < v.len / 2 + 3 && lat < v.hw + .4) { block = true; break; } }
+    v.wildB = false; if (!block) for (const a of wild) { if (!a.onRd) continue; const dx = a.x - P.x, dz = a.z - P.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue; const al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx); if (al > 0 && al < v.len / 2 + a.len / 2 + (a.t === 'elephant' ? 14 : 4) + v.speed && lat < v.hw + a.hw + 1.2) { block = true; v.wildB = true; break; } } // wild animals on the road: everyone stops and waits, well back from elephants
     // overtaking: only past a vehicle that is really stopped (not queuing at a signal), on a straight stretch away from junctions,
     // with the overtaking lane and the oncoming traffic clear for a long way; stay out until well past, then drift back left
     const rx_ = -Math.cos(P.h), rz_ = Math.sin(P.h); // right of travel (the overtaking side in Kerala)
@@ -2241,7 +2242,7 @@ function updateTraffic(dt) {
     if (!v.halt && (v.t === 'auto' || v.priv) && !block && line === null && !sb && lk.w >= 7 && lk.len - v.s > 30 && v.s > 10 && rnd() < dt * (v.priv ? .012 : .008)) v.halt = (v.priv ? 7 : 4) + rnd() * 8;
     if (v.halt) { target = Math.min(target, Math.abs(v.yo - 1.1) < .3 ? 0 : 3); if (v.speed < .3) { v.halt -= dt; v.stuck = 0; } if (v.halt <= 0) v.halt = 0; }
     target *= (1 - rainAmt * .3) * peakFactor; // everyone drives slower in the rain and in the worst of the rush hour
-    if (block && v.t !== 'cow' && !v.halt && (v.honkT = (v.honkT || 0) + dt) > 2.5 + (v.i7 ??= rnd() * 4)) { v.honkT = 0; v.i7 = rnd() * 5; aiHorn(v.x, v.z, v.t === 'bus'); }
+    if (block && v.t !== 'cow' && !v.halt && !v.wildB && (v.honkT = (v.honkT || 0) + dt) > 2.5 + (v.i7 ??= rnd() * 4)) { v.honkT = 0; v.i7 = rnd() * 5; aiHorn(v.x, v.z, v.t === 'bus'); }
     { const cau = sigCaution(lk, v.link, v.dir, v.s); if (cau) target = Math.min(target, cau); }
     if (v.hitT > 0) { v.hitT -= dt; target = 0; } if (sb) target = Math.min(target, 2.5); if (line !== null) target = Math.min(target, Math.sqrt(2 * 4 * Math.max(0, line - .5)));
     const dv = clamp(target - v.speed, (v.t === 'bus' || v.heavy ? -5 : -8) * dt, (v.t === 'bus' ? 1.2 : v.heavy ? 1.0 : v.t === 'scooter' ? 2.8 : 2) * dt); v.speed += dv;
@@ -3354,7 +3355,165 @@ function updateLife(dt) {
   hornGap -= dt; updateWeather(dt);
   for (const police of polices) police.h = Math.atan2(police.sg.x - police.x, police.sg.z - police.z) + Math.sin((police.idle || 0) * .25 + police.i) * 1.3; // turns to wave each arm of the junction through
   for (const d of dogs) { d.t += dt; if (d.sleeping) d.m.scale.y = 1 + Math.sin(d.t * 1.6) * .04; else d.m.rotation.y += Math.sin(d.t * .4) * dt * .3; }
+  updateWild(dt);
 }
+// ---------- the forest's own: wild elephants, gaur, sambar, spotted deer, wild boar, bonnet macaques and peafowl (hill areas only) ----------
+// Herds graze in the forest within sight of the road. Elephants now and then walk out and cross, and may stand on the road for a while:
+// traffic stops and waits for them, and so should you. A horn near them, or a bump, earns a trumpet and a short charge.
+const wild = [], herds = []; let wildT = 0, wildMeetT = 90, wildSolid = [];
+const WILD = { // length, half width, walking and running speed (m/s), mass for collisions (a car is 1.2)
+  elephant: { len: 3.6, hw: .9, walk: .9, run: 3.2, mass: 4.5, solid: true }, gaur: { len: 2.8, hw: .6, walk: .8, run: 5, mass: 1, solid: true },
+  sambar: { len: 2, hw: .4, walk: .9, run: 7, mass: .25, solid: true }, chital: { len: 1.4, hw: .3, walk: .9, run: 8, mass: .08, solid: true },
+  boar: { len: 1.3, hw: .35, walk: 1, run: 5.5, mass: .1, solid: true }, macaque: { len: .5, hw: .2, walk: 1.2, run: 4, mass: .02 }, peafowl: { len: .9, hw: .2, walk: .7, run: 3, mass: .02 } };
+function wildModel(kind, young, male) {
+  const g = new THREE.Group(), P = (geos) => { const m = new THREE.Mesh(mergeGeometries(geos), vcMat); m.castShadow = kind === 'elephant' || kind === 'gaur'; return m; };
+  const sph = (r, x, y, z, c, sx = 1, sy = 1, sz = 1) => part(new THREE.SphereGeometry(r, 8, 6).scale(sx, sy, sz), x, y, z, c);
+  const legs = [], ud = { legs }; let body = [], H = 1, W = 1, L = 1, LEG = 1, legC, legR = .1, hipZ = .35, foot = null;
+  const leg = (x, z, parts) => { const lg = new THREE.Group(); lg.position.set(x, LEG, z); lg.add(P(parts)); g.add(lg); legs.push(lg); };
+  const eyes = []; // a pale glint in the headlights at night
+  if (kind === 'elephant') { const c = 0x6b5a52, d = 0x574a44; LEG = 1.45; // dusted with red earth, as they are here
+    body.push(sph(1, 0, 2.05, 0, c, .78, .82, 1.5), sph(.62, 0, 2.55, -.2, c, .9, .7, 1.2), sph(.55, 0, 1.6, .2, d, .9, .6, 1.2));
+    const head = new THREE.Group(); head.position.set(0, 2.45, 1.35); g.add(head); ud.head = head;
+    const hp = [sph(.62, 0, .05, .35, c, .95, 1, .9), sph(.3, .2, .55, .3, c), sph(.3, -.2, .55, .3, c), sph(.2, 0, -.35, .75, d, 1, 1.2, .9)];
+    if (male) for (const sx of [-1, 1]) hp.push(cyl(.02, .07, .9, sx * .24, -.55, .95, 0xf1ead8, -1.1, 0, 0, 6));
+    head.add(P(hp));
+    ud.ears = [-1, 1].map(sx => { const e = new THREE.Group(); e.position.set(sx * .5, .15, .25); e.add(P([box(.07, .8, .62, sx * .05, -.15, -.28, d)])); head.add(e); return e; });
+    const tr = new THREE.Group(); tr.position.set(0, -.3, .85); head.add(tr); tr.add(P([cyl(.14, .2, .8, 0, -.4, 0, c, 0, 0, 0, 7)]));
+    const tr2 = new THREE.Group(); tr2.position.set(0, -.8, 0); tr.add(tr2); tr2.add(P([cyl(.08, .14, .8, 0, -.4, 0, c, 0, 0, 0, 7)])); ud.trunk = [tr, tr2];
+    eyes.push([.42, .2, .62], [-.42, .2, .62]); ud.eyeHost = head;
+    for (const [x, z] of [[.42, .85], [-.42, .85], [.42, -.85], [-.42, -.85]]) leg(x, z, [cyl(.26, .3, LEG, 0, -LEG / 2, 0, c, 0, 0, 0, 8), cyl(.32, .32, .12, 0, -LEG + .06, 0, d, 0, 0, 0, 8)]);
+    ud.tail = new THREE.Group(); ud.tail.position.set(0, 2.3, -1.45); ud.tail.add(P([cyl(.03, .05, 1.1, 0, -.55, 0, d, 0, 0, 0, 5)])); g.add(ud.tail); }
+  else if (kind === 'gaur') { const c = 0x2e2420, t = 0xb58a55; LEG = .85; // near black, with white stockings and a pale brow
+    body.push(sph(.9, 0, 1.35, 0, c, .62, .62, 1.4), sph(.55, 0, 1.8, .45, c, .8, .7, 1)); // the hump over the shoulders
+    const head = new THREE.Group(); head.position.set(0, 1.45, 1.3); g.add(head); ud.head = head;
+    head.add(P([box(.42, .45, .6, 0, -.05, .25, c, .5), box(.36, .2, .3, 0, .18, .1, t), cyl(.04, .07, .55, .3, .2, .05, 0xd8cfb8, 0, 0, -1.1, 5), cyl(.04, .07, .55, -.3, .2, .05, 0xd8cfb8, 0, 0, 1.1, 5)]));
+    eyes.push([.2, .05, .4], [-.2, .05, .4]); ud.eyeHost = head;
+    for (const [x, z] of [[.28, .75], [-.28, .75], [.28, -.75], [-.28, -.75]]) leg(x, z, [cyl(.09, .12, LEG * .55, 0, -LEG * .27, 0, c, 0, 0, 0, 6), cyl(.07, .08, LEG * .45, 0, -LEG * .78, 0, 0xe8e0cc, 0, 0, 0, 6)]);
+    ud.tail = new THREE.Group(); ud.tail.position.set(0, 1.6, -1.2); ud.tail.add(P([cyl(.025, .03, .7, 0, -.35, 0, c, 0, 0, 0, 4)])); g.add(ud.tail); }
+  else if (kind === 'sambar' || kind === 'chital') { const sam = kind === 'sambar', c = sam ? 0x5a4332 : 0xb5652b, s = sam ? 1 : .72; LEG = .8 * s;
+    body.push(sph(.55 * s, 0, LEG + .35 * s, 0, c, .62, .7, 1.45));
+    if (!sam) for (let k = 0; k < 14; k++) body.push(sph(.045, (k % 2 ? 1 : -1) * .2, LEG + .35 + (k % 3) * .08, -.45 + k * .07, 0xf4eee0)); // the white spots
+    const neck = new THREE.Group(); neck.position.set(0, LEG + .45 * s, .6 * s); g.add(neck); ud.head = neck;
+    const np = [cyl(.09 * s, .13 * s, .6 * s, 0, .25 * s, .12 * s, c, .5, 0, 0, 6), box(.18 * s, .2 * s, .38 * s, 0, .55 * s, .35 * s, c, .3), box(.1 * s, .14 * s, .06, .09 * s, .68 * s, .2 * s, c), box(.1 * s, .14 * s, .06, -.09 * s, .68 * s, .2 * s, c)];
+    if (male) for (const sx of [-1, 1]) np.push(cyl(.015, .03, .6 * s, sx * .1 * s, .95 * s, .25 * s, 0x6a5238, -.2, 0, sx * -.35, 4), cyl(.012, .02, .25 * s, sx * .2 * s, 1.05 * s, .38 * s, 0x6a5238, .9, 0, sx * -.3, 4));
+    neck.add(P(np)); eyes.push([.08 * s, .6 * s, .45 * s], [-.08 * s, .6 * s, .45 * s]); ud.eyeHost = neck;
+    for (const [x, z] of [[.13, .45], [-.13, .45], [.13, -.45], [-.13, -.45]]) leg(x * s, z * s, [cyl(.035 * s, .05 * s, LEG, 0, -LEG / 2, 0, c, 0, 0, 0, 5)]);
+    ud.tail = new THREE.Group(); ud.tail.position.set(0, LEG + .5 * s, -.75 * s); ud.tail.add(P([box(.08, .22 * s, .05, 0, -.1 * s, 0, sam ? 0x2a1d14 : 0xf4eee0)])); g.add(ud.tail); }
+  else if (kind === 'boar') { const c = young ? 0x8a6a48 : 0x3a3430; LEG = .38;
+    body.push(sph(.45, 0, .68, 0, c, .72, .82, 1.45), sph(.3, 0, .95, .25, 0x2a2521, .7, .6, 1.2)); // the bristly mane
+    if (young) for (let k = -2; k <= 2; k++) body.push(box(.5, .06, .62, 0, .62 + k * .07, 0, 0xcfb38a));
+    const head = new THREE.Group(); head.position.set(0, .68, .6); g.add(head); ud.head = head;
+    head.add(P([cyl(.12, .28, .5, 0, -.05, .2, c, Math.PI / 2 + .3, 0, 0, 6), cyl(.02, .025, .16, .1, -.12, .42, 0xf1ead8, -.6, 0, 0, 4), cyl(.02, .025, .16, -.1, -.12, .42, 0xf1ead8, -.6, 0, 0, 4)]));
+    eyes.push([.12, .05, .15], [-.12, .05, .15]); ud.eyeHost = head;
+    for (const [x, z] of [[.15, .4], [-.15, .4], [.15, -.4], [-.15, -.4]]) leg(x, z, [cyl(.04, .05, LEG, 0, -LEG / 2, 0, 0x2a2521, 0, 0, 0, 5)]);
+    ud.tail = new THREE.Group(); ud.tail.position.set(0, .8, -.62); ud.tail.add(P([cyl(.012, .015, .25, 0, -.12, 0, c, 0, 0, 0, 4)])); g.add(ud.tail); }
+  else if (kind === 'macaque') { const c = 0x8c7a62, f = 0xd9b8a0; LEG = .12; // sitting up, as they do on the parapets
+    body.push(sph(.16, 0, .3, 0, c, 1, 1.3, .9));
+    const head = new THREE.Group(); head.position.set(0, .56, .03); g.add(head); ud.head = head;
+    head.add(P([sph(.1, 0, 0, 0, c), sph(.07, 0, -.01, .07, f, 1, .9, .6), sph(.08, 0, .07, -.01, 0x6a5a48, 1.1, .4, 1)])); // the parted cap of hair
+    eyes.push([.035, .01, .11], [-.035, .01, .11]); ud.eyeHost = head;
+    for (const [x, z] of [[.1, .1], [-.1, .1]]) leg(x, z, [cyl(.03, .03, .22, 0, -.06, .05, c, 1.2, 0, 0, 4)]);
+    ud.tail = new THREE.Group(); ud.tail.position.set(0, .18, -.13); ud.tail.add(P([cyl(.015, .02, .5, 0, -.2, -.1, c, -.5, 0, 0, 4)])); g.add(ud.tail); }
+  else { const hen = !male, c = hen ? 0x7a6650 : 0x1b4fa0; LEG = .3; // peafowl: the cock's blue neck and long green train, the hen in brown
+    body.push(sph(.2, 0, .5, 0, hen ? 0x8a7660 : 0x2a4a6a, .8, .8, 1.3));
+    if (!hen) { const tr = [box(.3, .04, 1.2, 0, .42, -.75, 0x2f6b3a, -.12)]; for (let k = 0; k < 7; k++) tr.push(sph(.035, (k % 2 - .5) * .14, .45, -.4 - k * .14, 0x1a3f8a)); body.push(...tr); }
+    const head = new THREE.Group(); head.position.set(0, .6, .2); g.add(head); ud.head = head;
+    head.add(P([cyl(.04, .06, .35, 0, .15, .02, c, .2, 0, 0, 5), sph(.055, 0, .34, .06, c), cyl(.003, .006, .09, 0, .43, .05, c, 0, 0, 0, 3), cyl(.01, .02, .06, 0, .33, .12, 0xb8a27a, Math.PI / 2, 0, 0, 4)]));
+    eyes.push([.03, .35, .09], [-.03, .35, .09]); ud.eyeHost = head;
+    for (const [x, z] of [[.06, .02], [-.06, .02]]) leg(x, z, [cyl(.012, .015, LEG, 0, -LEG / 2, 0, 0x8a7a68, 0, 0, 0, 4)]);
+    ud.tail = new THREE.Group(); g.add(ud.tail); }
+  g.add(P(body));
+  if (eyes.length && ud.eyeHost) { const em = new THREE.Mesh(mergeGeometries(eyes.map(([x, y, z]) => new THREE.SphereGeometry(kind === 'elephant' ? .05 : .03, 5, 4).translate(x, y, z))), wildEyeMat); ud.eyeHost.add(em); }
+  g.scale.setScalar((kind === 'macaque' ? 1.3 : kind === 'peafowl' ? 1.15 : 1) * (young ? (kind === 'elephant' || kind === 'boar' ? .5 : .65) : 1)); // the small ones a touch larger, so they read at driving distance
+  g.userData = ud; return g; }
+const wildEyeMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
+function buildWild() {
+  if (!TERR) return; seed = tseed(Math.round(bounds[0]), Math.round(bounds[1]), 777);
+  const alt = (x, z) => terrH(x, z) + TERR.base, clear = (x, z) => !inBuilding(x, z) && !inWaterAt(x, z) && !onRoad(x, z, 1.5, true);
+  // spots in the forest within sight of a road: near the roads the game has on this map
+  const spots = (dMin, dMax, aMin, aMax, forest) => { const out = []; for (let k = 0; k < 400 && out.length < 60; k++) { const r = pick(roadsP.filter(r => !r.br && r.cls < 3)); if (!r) break; const L = r.c[r.c.length - 1]; if (L < 30) continue;
+      const [x, z, tx, tz] = along(r.p, r.c, rnd() * L), sd = rnd() < .5 ? 1 : -1, o = r.w / 2 + dMin + rnd() * (dMax - dMin), px = x - tz * o * sd, pz = z + tx * o * sd, a = alt(px, pz);
+      if (a < aMin || a > aMax || !clear(px, pz) || (forest && forestAt(px, pz) < forest)) continue; out.push([px, pz, r, sd]); } return out; };
+  const herd = (kind, n, at, opts = {}) => { if (!at) return; const [cx, cz] = at, H = { kind, cx, cz, m: [], state: 'graze', t: 20 + rnd() * 60, R: opts.R || 8 };
+    for (let k = 0; k < n; k++) { const young = opts.young && k > 0 && rnd() < opts.young, male = opts.male ? (k === 0 ? rnd() < opts.male : rnd() < opts.male * .3) : rnd() < .5;
+      const m = wildModel(kind, young, male), P = WILD[kind], a = { t: kind, m, H, x: cx + (rnd() - .5) * H.R, z: cz + (rnd() - .5) * H.R, h: rnd() * 6.28, tx: 0, tz: 0, wait: rnd() * 5, ph: rnd() * 6, len: P.len * (young ? .55 : 1), hw: P.hw * (young ? .55 : 1), v: 0, wild: true, young, male, state: 'graze' };
+      if (!clear(a.x, a.z)) { a.x = cx; a.z = cz; } a.tx = a.x; a.tz = a.z; m.position.set(a.x, 0, a.z); m.rotation.y = a.h; root.add(m); wild.push(a); H.m.push(a); }
+    herds.push(H); return H; };
+  const fs = spots(10, 60, 250, 1300, .2), ls = spots(6, 40, 60, 700, 0), top = spots(2.5, 4.5, 450, 1300, 0);
+  for (let k = 0; k < 3; k++) herd('elephant', 2 + Math.floor(rnd() * 4), pick(fs), { young: .45, male: .35, R: 12 });
+  for (let k = 0; k < 3; k++) herd('gaur', 3 + Math.floor(rnd() * 4), pick(fs), { young: .3, male: .4, R: 10 });
+  for (let k = 0; k < 4; k++) herd('sambar', 1 + Math.floor(rnd() * 3), pick(fs), { male: .5, R: 8 });
+  for (let k = 0; k < 2; k++) herd('chital', 4 + Math.floor(rnd() * 6), pick(ls), { young: .3, male: .4, R: 12 });
+  for (let k = 0; k < 3; k++) herd('boar', 3 + Math.floor(rnd() * 4), pick(ls), { young: .6, R: 7 });
+  for (let k = 0; k < 4; k++) herd('peafowl', 1 + Math.floor(rnd() * 3), pick(spots(4, 25, 60, 450, 0)), { male: .5, R: 6 });
+  // bonnet macaques: troops along the parapets and road edges up on the hill
+  for (let k = 0; k < 5; k++) { const s = pick(top); if (!s) break; const H = herd('macaque', 5 + Math.floor(rnd() * 7), s, { young: .35, R: 5 }); if (!H) continue; H.edge = s;
+    const [, , r, sd] = s; H.m.forEach((a, i) => { const L = r.c[r.c.length - 1], [x, z, tx, tz] = along(r.p, r.c, clamp(rnd() * L, 0, L)), near = Math.hypot(x - s[0], z - s[1]) < 200; if (!near) return; const o = r.w / 2 + .5 + rnd() * .8; a.x = x - tz * o * sd + (rnd() - .5) * 6; a.z = z + tx * o * sd + (rnd() - .5) * 6; a.tx = a.x; a.tz = a.z; }); }
+  console.info('wild', herds.map(h => h.kind + ' ' + h.m.length).join(', '));
+}
+// the nearest road ahead of you (about d metres on along your road), for meeting animals on it
+function roadAhead(d) { const S0 = roadSegsNear(bus.x, bus.z, 15, 1)[0]; if (!S0) return null; const r = roadsP[S0.ri], dir = Math.sign(Math.sin(bus.h) * S0.tx + Math.cos(bus.h) * S0.tz) || 1;
+  const s0 = r.c[S0.k] + Math.hypot(S0.px - r.p[S0.k][0], S0.pz - r.p[S0.k][1]), s = s0 + dir * d, L = r.c[r.c.length - 1]; if (s < 10 || s > L - 10) return null; const [x, z, tx, tz] = along(r.p, r.c, s); return { r, x, z, tx, tz }; }
+function wildSound(kind, x, z) { if (!ac || muted) return; const d = Math.hypot(x - camWorld().x, z - camWorld().z); if (d > 220) return; const t = ac.currentTime, g = ac.createGain(), v = .09 * (1 - d / 220); g.connect(ac.destination);
+  if (kind === 'trumpet') { const o = ac.createOscillator(), f = ac.createBiquadFilter(), lfo = ac.createOscillator(), lg = ac.createGain(); o.type = 'sawtooth'; f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 2; lfo.frequency.value = 23; lg.gain.value = 40; lfo.connect(lg); lg.connect(o.frequency);
+    o.frequency.setValueAtTime(380, t); o.frequency.linearRampToValueAtTime(820, t + .25); o.frequency.linearRampToValueAtTime(700, t + 1.1); o.frequency.linearRampToValueAtTime(520, t + 1.5);
+    o.connect(f); f.connect(g); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * 1.6, t + .12); g.gain.linearRampToValueAtTime(v, t + 1.1); g.gain.linearRampToValueAtTime(0, t + 1.6); o.start(t); lfo.start(t); o.stop(t + 1.7); lfo.stop(t + 1.7); }
+  else if (kind === 'peacock') { for (const [st, f0, f1] of [[0, 620, 1150], [.42, 1100, 700]]) { const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(f0, t + st); o.frequency.linearRampToValueAtTime(f1, t + st + .3); o.connect(g); o.start(t + st); o.stop(t + st + .34); }
+    g.gain.setValueAtTime(v * .7, t); g.gain.linearRampToValueAtTime(0, t + .8); }
+  else if (kind === 'bark') { const o = ac.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(180, t + .18); o.connect(g); g.gain.setValueAtTime(v * .6, t); g.gain.exponentialRampToValueAtTime(.0005, t + .2); o.start(t); o.stop(t + .22); } // a sambar's alarm call
+}
+function wildHorn() { for (const a of wild) if (a.t === 'elephant' && !a.young && Math.hypot(a.x - bus.x, a.z - bus.z) < 60 && a.state !== 'charge') { angerWild(a); break; } }
+function angerWild(a) { a.state = 'charge'; a.wait = 2.2; a.h = Math.atan2(bus.x - a.x, bus.z - a.z); wildSound('trumpet', a.x, a.z); if (a.H) a.H.t = Math.max(a.H.t, 25); }
+function updateWild(dt) {
+  if (!wild.length) return; const tNow = performance.now() / 1000, hr = hourNow(), night = hr < 6 || hr > 18.6, cam = camWorld();
+  wildEyeMat.color.setHex(night ? 0xd8e8c8 : 0x1a1a1a);
+  // now and then, a herd waits beside the road ahead of you: elephants most often, at dawn, dusk and at night more than at noon
+  if ((wildMeetT -= dt) < 0) { wildMeetT = 150 + rnd() * 200;
+    const R = Math.abs(bus.v) > 3 ? roadAhead(260 + rnd() * 80) : null, pool = herds.filter(h => ['elephant', 'gaur', 'boar', 'sambar'].includes(h.kind) && h.state === 'graze' && Math.hypot(h.cx - cam.x, h.cz - cam.z) > 250);
+    const H = pool.length ? (rnd() < (night || hr < 8 || hr > 16.5 ? .7 : .5) && pool.find(h => h.kind === 'elephant')) || pick(pool) : null;
+    if (R && H && forestAt(R.x, R.z) > .15 && terrH(R.x, R.z) + TERR.base > 200) { const sd = rnd() < .5 ? 1 : -1, o = R.r.w / 2 + 18, px = R.x - R.tz * o * sd, pz = R.z + R.tx * o * sd;
+      if (!inBuilding(px, pz)) { H.cx = px; H.cz = pz; H.m.forEach((a, i) => { a.x = px + (rnd() - .5) * 8 - R.tz * sd * i * 1.5; a.z = pz + (rnd() - .5) * 8 + R.tx * sd * i * 1.5; a.tx = a.x; a.tz = a.z; a.state = 'graze'; });
+        H.state = 'wait'; H.road = { x: R.x, z: R.z, nx: -R.tz * sd, nz: R.tx * sd, tx: R.tx, tz: R.tz, w: R.r.w }; } } }
+  if ((wildT += dt) > .5) { wildT = 0; wildSolid = wild.filter(a => WILD[a.t].solid && Math.abs(a.x - bus.x) < 25 && Math.abs(a.z - bus.z) < 25);
+    for (const a of wild) { const d = Math.hypot(a.x - cam.x, a.z - cam.z); a.m.visible = d < 420; a.near = d < 260; a.onRd = a.near && onRoad(a.x, a.z, .8, false); } }
+  for (const H of herds) { H.t -= dt; const near = H.m.some(a => a.near);
+    if (H.state === 'wait' && Math.hypot(H.cx - bus.x, H.cz - bus.z) < 120) startCross(H);
+    else if (H.state === 'graze' && H.t < 0 && near && H.kind !== 'macaque' && H.kind !== 'peafowl') { H.t = 60 + rnd() * 120; if (rnd() < (H.kind === 'elephant' ? .55 : .3)) startCross(H); }
+    if (H.state === 'cross' || H.state === 'linger') stepCross(H, dt);
+    if (H.kind === 'peafowl' && near && rnd() < dt * .04) wildSound('peacock', H.cx, H.cz); }
+  for (const a of wild) { if (!a.near) continue; const P = WILD[a.t], ud = a.m.userData, db = Math.hypot(a.x - bus.x, a.z - bus.z);
+    // a bump: the big ones stand their ground and trumpet, the rest bolt
+    if (a.crashT && a.crashT !== a.seenCrash) { a.seenCrash = a.crashT; if (a.t === 'elephant' && !a.young) angerWild(a); else if (a.t === 'gaur') { a.state = 'charge'; a.wait = 1.2; a.h = Math.atan2(bus.x - a.x, bus.z - a.z); } else flee(a); }
+    // shy ones bolt from a fast vehicle close by; macaques just hop aside
+    if (a.state !== 'flee' && a.state !== 'charge' && db < (a.t === 'macaque' || a.t === 'peafowl' ? 7 : a.t === 'elephant' ? 0 : a.t === 'gaur' ? 14 : 28) && Math.abs(bus.v) > (a.t === 'macaque' ? 2 : 4)) { flee(a); if (a.t === 'sambar' && rnd() < .5) wildSound('bark', a.x, a.z); }
+    let moving = false, sp = P.walk;
+    if (a.state === 'charge') { a.wait -= dt; sp = P.run * .7; moving = a.wait > 1; if (moving) { a.x += Math.sin(a.h) * sp * dt; a.z += Math.cos(a.h) * sp * dt; } if (a.wait <= 0) { a.state = a.H.state === 'graze' || a.H.state === 'wait' ? 'graze' : 'follow'; a.tx = a.x; a.tz = a.z; } }
+    else if (a.state === 'flee') { a.wait -= dt; sp = P.run; moving = true; a.x += Math.sin(a.h) * sp * dt; a.z += Math.cos(a.h) * sp * dt; if (inBuilding(a.x, a.z)) a.h += Math.PI / 2; if (a.wait <= 0) { a.state = 'graze'; a.tx = a.x; a.tz = a.z; a.H.cx = a.x; a.H.cz = a.z; } }
+    else { if (a.state === 'graze') { const dx = a.tx - a.x, dz = a.tz - a.z; if (Math.hypot(dx, dz) < .3) { a.wait -= dt; if (a.wait <= 0) { const ang = rnd() * 6.28, rr = rnd() * a.H.R; a.tx = a.H.cx + Math.cos(ang) * rr; a.tz = a.H.cz + Math.sin(ang) * rr; if (a.H.state === 'graze' && onRoad(a.tx, a.tz, 1, false)) { a.tx = a.x; a.tz = a.z; } a.wait = 3 + rnd() * 9; } } sp = P.walk * .6; }
+      const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz); if (d > .3) { moving = true; const want = Math.atan2(dx, dz); a.h += wrapA(want - a.h) * Math.min(1, dt * 2); const v = Math.min(d, sp * (a.state === 'follow' && d > 6 ? 1.6 : 1)) * Math.max(0, Math.cos(wrapA(want - a.h))); a.x += Math.sin(a.h) * v * dt; a.z += Math.cos(a.h) * v * dt; } }
+    a.ph += (moving ? sp * (a.t === 'elephant' ? 1.6 : 3.2) : 0) * dt / (a.young ? .6 : 1);
+    a.m.position.set(a.x, 0, a.z); a.m.rotation.y = a.h;
+    const sw = a.t === 'macaque' || a.t === 'peafowl' ? .5 : a.t === 'elephant' ? .32 : .5;
+    ud.legs.forEach((l, i) => l.rotation.x = moving ? Math.sin(a.ph + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI / 2 : 0)) * sw : 0);
+    if (ud.head) ud.head.rotation.x = moving ? (a.state === 'charge' ? -.25 : 0) : (a.t === 'elephant' || a.t === 'macaque' ? 0 : .6 + Math.sin(tNow * .7 + a.ph) * .3); // grazing when standing
+    if (a.t === 'macaque' && !moving) a.m.position.y = 0;
+    if (ud.trunk) { const s = Math.sin(tNow * .9 + a.ph); ud.trunk[0].rotation.x = a.state === 'charge' ? -.9 : moving ? .15 * s : .25 + .35 * Math.max(0, Math.sin(tNow * .4 + a.ph)); ud.trunk[1].rotation.x = a.state === 'charge' ? -.6 : .2 + .25 * s; ud.trunk[0].rotation.z = .12 * Math.sin(tNow * .6 + a.ph); }
+    if (ud.ears) { const f = a.state === 'charge' ? .9 : .25 + .2 * Math.sin(tNow * 2.2 + a.ph); ud.ears.forEach((e, k) => e.rotation.y = (k ? -1 : 1) * f); }
+    if (ud.tail) ud.tail.rotation.z = Math.sin(tNow * 2.6 + a.ph) * .35; }
+}
+function flee(a) { a.state = 'flee'; a.wait = 2.5 + rnd() * 2; const aw = Math.atan2(a.x - bus.x, a.z - bus.z); a.h = aw + (rnd() - .5) * .8; }
+function startCross(H) { // the herd walks out across the road, the big ones first, the young ones in the middle
+  if (!H.road) { const S0 = roadSegsNear(H.cx, H.cz, 90, 1)[0]; if (!S0) { H.state = 'graze'; return; } const r = roadsP[S0.ri]; let nx = S0.px - H.cx, nz = S0.pz - H.cz; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l; H.road = { x: S0.px, z: S0.pz, nx, nz, tx: S0.tx, tz: S0.tz, w: r.w }; }
+  const R = H.road, far = R.w / 2 + 14 + rnd() * 10; let ex = R.x + R.nx * far, ez = R.z + R.nz * far; if (inBuilding(ex, ez) || inWaterAt(ex, ez)) { ex = R.x - R.nx * far; ez = R.z - R.nz * far; }
+  H.path = [[R.x - R.nx * (R.w / 2 + 3), R.z - R.nz * (R.w / 2 + 3)], [R.x, R.z], [ex, ez]]; H.state = 'cross'; H.leg = 0;
+  H.linger = H.kind === 'elephant' ? (rnd() < .6 ? 15 + rnd() * 40 : 0) : H.kind === 'gaur' ? (rnd() < .3 ? 8 + rnd() * 12 : 0) : 0; // elephants often stop on the road to feed on the verge
+  H.m.sort((p, q) => (q.young ? 0 : 1) - (p.young ? 0 : 1)); H.m.forEach((a, i) => { if (a.state !== 'flee' && a.state !== 'charge') a.state = 'follow'; a.slot = i; }); }
+function stepCross(H, dt) {
+  const R = H.road, lead = H.m[0]; if (!lead) return;
+  if (H.state === 'linger') { H.linger -= dt; H.m.forEach((a, i) => { if (a.state !== 'follow') return; const dx = a.tx - a.x, dz = a.tz - a.z; if (Math.hypot(dx, dz) < .4 && rnd() < dt * .3) { const s = (rnd() - .5) * 10, o = (rnd() - .5) * (R.w + 4); a.tx = R.x + R.tx * s + R.nx * o; a.tz = R.z + R.tz * s + R.nz * o; } });
+    if (H.linger <= 0) { H.state = 'cross'; H.leg = 2; } return; }
+  const [px, pz] = H.path[H.leg]; if (Math.hypot(lead.x - px, lead.z - pz) < 1.5) { if (H.leg === 1 && H.linger > 0) { H.state = 'linger'; H.m.forEach(a => { a.tx = a.x; a.tz = a.z; }); return; } if (H.leg < 2) H.leg++; else { H.state = 'graze'; H.cx = px; H.cz = pz; H.road = null; H.t = 90 + rnd() * 120; H.m.forEach(a => { if (a.state === 'follow') { a.state = 'graze'; a.tx = a.x; a.tz = a.z; a.wait = rnd() * 4; } }); return; } }
+  const [qx, qz] = H.path[H.leg], bx = qx - R.nx * 0, bz = qz; H.m.forEach((a, i) => { if (a.state !== 'follow') return; if (i === 0) { a.tx = qx; a.tz = qz; return; } const f = H.m[i - 1]; const back = a.young ? 1.6 : (WILD[H.kind].len + 1.2); const hx = Math.sin(f.h), hz = Math.cos(f.h); a.tx = f.x - hx * back + (i % 2 ? .6 : -.6); a.tz = f.z - hz * back; }); }
 // ---------- traffic signals at the real MG Road junctions ----------
 const OSM_SIG = [['Signal', 8.42939, 77.03518], ['Signal', 8.42905, 77.03549], ['Signal', 8.43167, 77.03112], ['Signal', 8.43204, 77.03090], ['Pallichal', 8.44128, 77.01861], ['Pallichal', 8.44165, 77.01833], ['Signal', 8.40606, 76.97687], ['Signal', 8.53378, 76.88239], ['Museum Junction', 8.50910, 76.95671], ['Ambalamukku Junction', 8.53156, 76.96161], ['Pattom', 8.51865, 76.94230], ['Peroorkada Junction', 8.53698, 76.96651], ['Charachira', 8.51380, 76.94622], ['Bakery Junction', 8.50559, 76.95159], ['PMG', 8.50873, 76.95226], ['PMG', 8.50947, 76.94903], ['PMG', 8.50833, 76.95002], ['Vellayambalam', 8.51136, 76.96230], ['Signal', 8.50859, 76.95317], ['Thekkumood', 8.50938, 76.94108], ['Paruthippara', 8.53482, 76.94243], ['Peroorkada Junction', 8.53760, 76.96662], ['Kowdiar Junction', 8.52220, 76.96065], ['Vellayambalam', 8.51032, 76.96070], ['Ulloor', 8.53010, 76.92892], ['Palayam', 8.50404, 76.95105], ['Chenthitta Signal', 8.48456, 76.95499], ['Vazhuthacaud Jn.', 8.50096, 76.95891], ['Pazhavangadi', 8.48464, 76.94767], ['Panavila', 8.49738, 76.95522], ['South Fort', 8.47910, 76.94749], ['Jagathy', 8.49430, 76.96449], ['Chakkai Junction', 8.49191, 76.92277], ['Pulimoodu', 8.49492, 76.94796], ['Signal', 8.49858, 76.94858], ['Palayam', 8.50219, 76.94993], ['Kaithamukku', 8.48993, 76.94128], ['Signal', 8.49968, 76.94448], ['Kaithamukku', 8.48948, 76.94132], ['Eachankkal Junction', 8.48007, 76.93455], ['Kaithamukku', 8.48959, 76.94088], ['Kairali Nagar', 8.47975, 76.93405], ['Signal', 8.44948, 76.94841], ['Statue Junction', 8.49766, 76.94845], ['Thiruvananthapuram', 8.48814, 76.94761], ['Vazhuthacaud', 8.50198, 76.95953], ['Kaimanam', 8.47327, 76.97746], ['Karamana', 8.48199, 76.96633], ['Signal', 8.49941, 76.94400], ['Pravachambalam', 8.44845, 77.01230], ['Signal', 8.45432, 77.00315], ['vellayani jn', 8.45748, 77.00004], ['vellayani jn', 8.45784, 76.99940], ['Pappanamcode', 8.46974, 76.98179]]; // traffic signals mapped in OpenStreetMap (© OpenStreetMap contributors), one entry per junction
 const SIGJ = [['East Fort', 8.48317, 76.94748], ['Overbridge', 8.48941, 76.94738], ['Ayurveda College', 8.49096, 76.94711], ['Pulimoodu', 8.49492, 76.94805], ['Statue', 8.49766, 76.94845], ['Spencer Junction', 8.50053, 76.94933], ['Palayam', 8.50398, 76.95108]];
@@ -3989,7 +4148,7 @@ function busHits(x, z, h) {
   }
   const loc = (ox, oz) => { const dx = ox - x, dz = oz - z; return [dx * c - dz * s, dx * s + dz * c]; };
   const me = { x, z, h, len: VP.len, hw: VP.hw };
-  for (const v0 of vehicles.concat(specials, locals)) { if (v0.local && v0.ri < 0) continue; const v = poseOf(v0); if (Math.abs(v.x - x) > 15 || Math.abs(v.z - z) > 15) continue;
+  for (const v0 of vehicles.concat(specials, locals, wildSolid)) { if (v0.local && v0.ri < 0) continue; const v = poseOf(v0); if (Math.abs(v.x - x) > 15 || Math.abs(v.z - z) > 15) continue;
     if (obbHit(me, { x: v.x, z: v.z, h: v.h, len: v.len || 4.6, hw: v.hw || 1 }, 0)) { const [lx, lz] = loc(v.x, v.z); return { k: 'v', veh: v0, vh: v.h, lx: clamp(lx, -VP.hw, VP.hw), lz: clamp(lz, -VP.len / 2, VP.len / 2) }; } }
   const ci = Math.floor(x / BCELL), cj = Math.floor(z / BCELL);
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const [ox, oz, r, kind] of oHash.get(hk(i, j)) || []) {
@@ -4391,6 +4550,7 @@ function audio() {
   eng.connect(lp).connect(engG).connect(ac.destination); eng.start();
 }
 function hornOn(on) {
+  if (on) wildHorn();
   if (!ac || muted) return;
   if (on && !horn) { const g = ac.createGain(); g.gain.value = .07; g.connect(ac.destination); horn = [392, 494].map(f => { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(g); o.start(); return o; }); horn.g = g; }
   if (!on && horn) { horn.forEach(o => o.stop()); horn = null; }
@@ -4741,8 +4901,8 @@ async function start(saved) {
     setLoad(`Raising ${D.buildings.length.toLocaleString()} buildings and shops…`, .3); await frame(); buildBuildings(); indexRoadTiles(); buildBridges(); buildRailway();
     setLoad('Building landmarks…', .5); await frame(); buildLandmarks(); buildFamous(); buildStops();
     setLoad('Planting coconut palms…', .6); await frame(); buildGreenery();
-    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildFestivals(); buildBusySpots(); buildPlaceThemes(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); addCityPlaces(); initMapUI(); if (saved?.nav) navTo(...saved.nav);
-    { setLoad('Checking every road is clear…', .95); await frame(); const dyn = new Set([busG, rainSys, puddles, ...Object.values(pedIM), ...vehicles.map(v => v.mesh), ...specials.map(v => v.mesh)].filter(Boolean)); if (train) for (const k in train) if (train[k]?.isObject3D) dyn.add(train[k]);
+    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildWild(); buildFestivals(); buildBusySpots(); buildPlaceThemes(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); addCityPlaces(); initMapUI(); if (saved?.nav) navTo(...saved.nav);
+    { setLoad('Checking every road is clear…', .95); await frame(); const dyn = new Set([busG, rainSys, puddles, ...Object.values(pedIM), ...vehicles.map(v => v.mesh), ...specials.map(v => v.mesh), ...wild.map(a => a.m)].filter(Boolean)); if (train) for (const k in train) if (train[k]?.isObject3D) dyn.add(train[k]);
       const tSw = performance.now(), sw = sweepRoads(dyn), nSplit = splitStatic(dyn); console.info("road sweep", sw, Math.round(performance.now() - tSw) + " ms", 'split', nSplit, 'tiles', tiles.size); freeGeoArrays(); }
     applyClock(true); sizeRT(); toggleTilt(); toggleTilt(); toggleTilt();
     if (!saved || saved.x === undefined) { // a fresh start: at East Fort, or in the middle of the area
