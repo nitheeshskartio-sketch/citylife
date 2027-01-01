@@ -5,7 +5,7 @@ rd = lambda n: open(os.path.join(here, n), encoding='utf-8').read()
 html, game = rd('index.html'), rd('game.js')
 index = json.loads(rd('regions/index.json'))
 data = {r['id']: base64.b64encode(gzip.compress(rd('regions/%s.json' % r['id']).encode('utf-8'), 9)).decode('ascii') for r in index}
-blob = json.dumps({'index': index, 'data': data}, separators=(',', ':'), ensure_ascii=False)
+blob = json.dumps({'index': index, 'data': data, 'city': json.loads(rd('regions/city.json'))}, separators=(',', ':'), ensure_ascii=False)
 import re
 tag = re.search(r'<script type="module" src="game\.js(\?v=[^"]*)?"></script>', html).group(0)
 assert tag in html and '</script' not in game and '</script' not in blob

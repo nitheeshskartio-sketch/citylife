@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101b'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101c'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -232,26 +232,36 @@ async function loadRegionData(id) {
 function readTrip() { // the trip state survives the reload in the window name (works in a sandboxed frame too) and in the address
   try { if (typeof window.name === 'string' && window.name.startsWith('triv-trip:')) { const st = JSON.parse(window.name.slice(10)); window.name = ''; return st; } } catch (e) { window.name = ''; }
   try { const m = location.hash.match(/trip=([^&]+)/); return m ? JSON.parse(decodeURIComponent(m[1])) : null; } catch (e) { return null; } }
-function tripState(extra) { return Object.assign({ r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, veh: VP.k, clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
+function tripState(extra) { return Object.assign({ nav: nav && !nav.arrived ? [Math.round(nav.dest.x), Math.round(nav.dest.z), nav.dest.name] : undefined, dmg: bus.dmgBy ? Object.assign({}, bus.dmgBy, { [VP.k]: [bus.dmg, bus.broken] }) : undefined, r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, veh: VP.k, clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
 function switchRegion(r, st) {
   if (switching) return;
   { let log = []; try { log = JSON.parse(sessionStorage.getItem('triv-sw') || '[]'); } catch (e) {} const now = Date.now(); log = log.filter(t => now - t < 40000); // never reload in a loop
     if (log.length >= 4) return; log.push(now); try { sessionStorage.setItem('triv-sw', JSON.stringify(log)); } catch (e) {} }
   switching = true;
-  const ov = document.createElement('div'); ov.id = 'switch'; ov.innerHTML = `<div><h1>${esc(r.name)}</h1><p>Building the streets…</p></div>`; document.body.appendChild(ov);
+  let shot = ''; try { composer.render(0); shot = renderer.domElement.toDataURL('image/jpeg', .72); sessionStorage.setItem('triv-shot', shot); } catch (e) {} // the last picture, kept on screen until the next area is ready
+  const ov = document.createElement('div'); ov.id = 'switch'; ov.className = 'quiet'; if (shot) ov.style.backgroundImage = `url(${shot})`; ov.innerHTML = '<i class="spin"></i>'; document.body.appendChild(ov);
   const js = JSON.stringify(st), h = '#trip=' + encodeURIComponent(js); try { window.name = 'triv-trip:' + js; } catch (e) {}
   setTimeout(() => { try { history.replaceState(null, '', h); } catch (e) { try { location.hash = h; } catch (e2) {} } try { location.reload(); } catch (e) { location.href = location.href.split('#')[0] + h; } }, 80);
 }
 function checkRegion(dt) { // drive out of this area's own ground and the next one is built around the bus
-  regT += dt; if (regT < .4 || switching || !D.region) return; regT = 0;
+  regT += dt; if (regT < .4 || switching || !D.region) return; regT = 0; prefetchAhead();
   const c = D.region.cell, m = 250; if (bus.x > c[0] - m && bus.x < c[2] + m && bus.z > c[1] - m && bus.z < c[3] + m) return;
   const r = regionAt(bus.x, bus.z); if (r && r.id !== REGION.id) switchRegion(r, tripState({ r: r.id }));
+}
+const prefetched = new Set();
+function prefetchAhead() { // approaching the edge of the area: fetch the next area's map file early, so the change is quick
+  if (window.TRIV_REGIONS || !D.region) return; const c = D.region.cell;
+  for (const t of [0, 4, 8]) { const x = bus.x + Math.sin(bus.h) * bus.v * t, z = bus.z + Math.cos(bus.h) * bus.v * t; if (x > c[0] - 150 && x < c[2] + 150 && z > c[1] - 150 && z < c[3] + 150) continue;
+    const r = regionAt(x, z); if (r && r.id !== REGION.id && !prefetched.has(r.id)) { prefetched.add(r.id); fetch('regions/' + r.id + '.json?v=' + BUILD, { cache: 'no-cache' }).catch(() => prefetched.delete(r.id)); } }
 }
 function buildGoTo() { const g = $('goto'); if (!g || g.childElementCount) return;
   for (const [nm, lat, lon] of PLACES) { const b = document.createElement('button'); b.textContent = nm; b.onclick = () => { $('menu').classList.remove('open'); goTo(lat, lon); }; g.appendChild(b); } }
 function goTo(lat, lon) { const x = (lon - 76.949) * 111320 * Math.cos(8.4935 * Math.PI / 180), z = -(lat - 8.4935) * 110574, r = regionAt(x, z); if (!r) return;
   if (r.id === REGION.id) { bus.x = x; bus.z = z; spawnNear(x, z); placeOnNearestRoad(); return; } // already in this area: just move the bus there
   switchRegion(r, tripState({ r: r.id, x, z, v: 0, go: 1 })); }
+function spawnAt(x, z) { // a teleport: the nearest road of any kind to the spot, on its left side
+  const S = roadSegsNear(x, z, 600, 1)[0]; if (!S) { spawnNear(x, z); return; } const r = roadsP[S.ri], off = r.ow ? 0 : Math.min(r.w / 4, 2.4);
+  Object.assign(bus, { x: S.px + S.tz * off, z: S.pz - S.tx * off, h: Math.atan2(S.tx, S.tz), v: 0 }); }
 function spawnNear(x, z) { // put the bus on the nearest proper road, facing along it
   let best = null; for (const l of links) for (let i = 0; i + 1 < l.p.length; i++) { const a = l.p[i], b = l.p[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1, t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1), px = a[0] + dx * t, pz = a[1] + dz * t, d = Math.hypot(px - x, pz - z);
     if (!best || d < best.d) { const L = Math.sqrt(L2), tx = dx / L, tz = dz / L, off = l.ow ? 0 : Math.min(l.w / 4, 2.6); best = { d, x: px + tz * off, z: pz - tx * off, h: Math.atan2(tx, tz) }; } }
@@ -1973,8 +1983,30 @@ function lanePoint(v, s) { // a point on the vehicle's lane s metres along, runn
   ss = clamp(ss, 0, l.len); const u = dir > 0 ? ss : l.len - ss;
   let [x, z, tx, tz] = along(l.p, l.c, u); if (dir < 0) { tx = -tx; tz = -tz; }
   const off = laneOff(l, v) + (v.yo || 0) + (v.ov || 0);
-  return [x + tz * off, z - tx * off];
+  let px = x + tz * off, pz = z - tx * off;
+  const F = (l.fit ||= fitLink(l))[dir > 0 ? 0 : 1]; // keep inside the real carriageway: the traffic network's widths are only rough
+  if (F) { const k = clamp(u / 10, 0, F.length / 3 - 1.001), i = Math.floor(k), f = k - i, a = i * 3, b = a + 3;
+    if (F[a + 2] > 0 && F[b + 2] > 0) { const cx = F[a] + (F[b] - F[a]) * f, cz = F[a + 1] + (F[b + 1] - F[a + 1]) * f, hwR = F[a + 2] + (F[b + 2] - F[a + 2]) * f, nx = tz, nz = -tx;
+      const d = (px - cx) * nx + (pz - cz) * nz, lim = Math.max(0, hwR - (v.hw || .9) - .3), dc = clamp(d, -lim, lim); if (dc !== d) { px += nx * (dc - d); pz += nz * (dc - d); } } }
+  return [px, pz];
 }
+// for each direction of a link, every 10 m: the centre and half-width of the real road its lane lies on (or 0 where none fits)
+let roadGrid = null;
+function fitLink(l) {
+  if (!roadGrid) { roadGrid = new Map(); roadsP.forEach((r, ri) => { for (let k = 0; k + 1 < r.p.length; k++) { const a = r.p[k], b = r.p[k + 1];
+      for (let gx = Math.floor(Math.min(a[0], b[0]) / 25); gx <= Math.floor(Math.max(a[0], b[0]) / 25); gx++) for (let gz = Math.floor(Math.min(a[1], b[1]) / 25); gz <= Math.floor(Math.max(a[1], b[1]) / 25); gz++) { const key = gx * 100003 + gz; let c = roadGrid.get(key); if (!c) roadGrid.set(key, c = []); c.push(ri, k); } } }); }
+  const out = [];
+  for (const dir of [1, -1]) { const n = Math.floor(l.len / 10) + 2, F = new Float32Array(n * 3), base = laneBase(l);
+    for (let i = 0; i < n; i++) { const u = Math.min(l.len, i * 10); let [x, z, tx, tz] = along(l.p, l.c, u); if (dir < 0) { tx = -tx; tz = -tz; } const px = x + tz * base, pz = z - tx * base;
+      let best = null; const gx0 = Math.floor(px / 25), gz0 = Math.floor(pz / 25);
+      for (let gx = gx0 - 1; gx <= gx0 + 1; gx++) for (let gz = gz0 - 1; gz <= gz0 + 1; gz++) { const c = roadGrid.get(gx * 100003 + gz); if (!c) continue;
+        for (let q = 0; q < c.length; q += 2) { const r = roadsP[c[q]], a = r.p[c[q + 1]], b = r.p[c[q + 1] + 1], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < .5) continue;
+          if (Math.abs((dx * tx + dz * tz) / L) < .8) continue; // only roads running the same way as the lane
+          const t = clamp(((px - a[0]) * dx + (pz - a[1]) * dz) / (L * L), 0, 1), cx = a[0] + dx * t, cz = a[1] + dz * t, d = Math.hypot(px - cx, pz - cz);
+          if (d < 9 && (!best || d < best.d)) best = { d, cx, cz, hw: r.w / 2 }; } }
+      if (best) { F[i * 3] = best.cx; F[i * 3 + 1] = best.cz; F[i * 3 + 2] = best.hw; } }
+    out.push(F); }
+  return out; }
 function chooseNext(v) {
   const l = links[v.link], j = v.dir > 0 ? l.b : l.a;
   let opts = (jAdj[j] || []).filter(o => o.i !== v.link);
@@ -3458,12 +3490,12 @@ const bus = { rating: 5, delivered: 0, hand: 0, yaw: 0, roll: 0, dmg: 0, broken:
 let busG, busWheels = [], doorPanel, headL, busGlass, busBeam = null;
 // the vehicles you can drive: size (for crashes, people and cameras), wheelbase (turning), top speed and pull
 const VEHS = [
-  { k: 'bus', name: 'KSRTC bus', mass: 12, ic: '🚌', len: 11.1, hw: 1.25, wb: 6.2, vmax: 30, acc: 3.6, cam: [6.5, -17, 2, 8] },
-  { k: 'car', name: 'Car', mass: 1.1, ic: '🚗', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.36, 1.24, -.4], make: () => playerCar({ W: 1.7, f: 1.95, r: -1.95, sill: .3, fl: .42, b0: .92, b1: .98, rf: 1.46, wb: 1.0, wt: .2, rt: -1.42, rb: -1.85, rby: .98, hf: .76, wr: .31, wz: 1.25, bz: -.18, cz: -1.2, col: 0xd9d9d9, seat: 0x3b3632, spoiler: true }) },
-  { k: 'suv', name: 'SUV / jeep', mass: 1.8, ic: '🚙', len: 4.5, hw: .95, wb: 2.75, vmax: 42, acc: 5.2, cam: [3.6, -9.5, 1.3, 6], eye: [-.38, 1.4, -.1], make: () => playerCar({ W: 1.82, f: 2.27, r: -2.28, sill: .42, fl: .56, b0: 1.1, b1: 1.14, rf: 1.68, wb: 1.42, wt: .75, rt: -2.05, rb: -2.2, rby: 1.12, hf: 1.0, wr: .38, wz: 1.45, bz: .1, cz: -1.25, col: 0x1f3a5f, seat: 0x2c2a28, rails: true }) },
-  { k: 'auto', name: 'Autorickshaw', mass: 0.45, ic: '🛺', len: 2.6, hw: .7, wb: 1.85, vmax: 19, acc: 3.4, cam: [2.8, -7, 1, 5], eye: [0, 1.72, .28], make: () => playerAuto() },
-  { k: 'scooter', name: 'Bike / scooter', mass: 0.2, ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.62, -.2], make: () => playerScooter() },
-  { k: 'lorry', name: 'Lorry', mass: 10, ic: '🚚', len: 7.7, hw: 1.2, wb: 4.6, vmax: 27, acc: 2.8, cam: [5.5, -15, 2, 8], eye: [-.55, 2.36, 2.6], make: () => playerLorry() }];
+  { k: 'bus', name: 'KSRTC bus', st: [.6, 1.3, 1.3, .012, 3.4, 4.5], mass: 12, ic: '🚌', len: 11.1, hw: 1.25, wb: 6.2, vmax: 30, acc: 3.6, cam: [6.5, -17, 2, 8] },
+  { k: 'car', name: 'Car', st: [.62, 3.4, 4.2, .0045, 8.5, 9], mass: 1.1, ic: '🚗', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.36, 1.24, -.4], make: () => playerCar({ W: 1.7, f: 1.95, r: -1.95, sill: .3, fl: .42, b0: .92, b1: .98, rf: 1.46, wb: 1.0, wt: .2, rt: -1.42, rb: -1.85, rby: .98, hf: .76, wr: .31, wz: 1.25, bz: -.18, cz: -1.2, col: 0xd9d9d9, seat: 0x3b3632, spoiler: true }) },
+  { k: 'suv', name: 'SUV / jeep', st: [.6, 3, 3.6, .005, 7.6, 8], mass: 1.8, ic: '🚙', len: 4.5, hw: .95, wb: 2.75, vmax: 42, acc: 5.2, cam: [3.6, -9.5, 1.3, 6], eye: [-.38, 1.4, -.1], make: () => playerCar({ W: 1.82, f: 2.27, r: -2.28, sill: .42, fl: .56, b0: 1.1, b1: 1.14, rf: 1.68, wb: 1.42, wt: .75, rt: -2.05, rb: -2.2, rby: 1.12, hf: 1.0, wr: .38, wz: 1.45, bz: .1, cz: -1.25, col: 0x1f3a5f, seat: 0x2c2a28, rails: true }) },
+  { k: 'auto', name: 'Autorickshaw', st: [.72, 3.6, 4.6, .011, 5.2, 9], mass: 0.45, ic: '🛺', len: 2.6, hw: .7, wb: 1.85, vmax: 19, acc: 3.4, cam: [2.8, -7, 1, 5], eye: [0, 1.72, .28], make: () => playerAuto() },
+  { k: 'scooter', name: 'Bike / scooter', st: [.7, 4.2, 5.2, .006, 8.8, 10], mass: 0.2, ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.62, -.2], make: () => playerScooter() },
+  { k: 'lorry', name: 'Lorry', st: [.6, 1.5, 1.7, .01, 4, 5], mass: 10, ic: '🚚', len: 7.7, hw: 1.2, wb: 4.6, vmax: 27, acc: 2.8, cam: [5.5, -15, 2, 8], eye: [-.55, 2.36, 2.6], make: () => playerLorry() }];
 let VP = VEHS[0], pvMesh = null, busKids = null;
 function setVehicle(k) {
   const v = VEHS.find(q => q.k === k) || VEHS[0];
@@ -3782,20 +3814,22 @@ function updateBus(dt) {
     // 1. hands on the wheel: keys move the wheel gradually, so a tap gives a small correction and holding gives full lock
     if (!bus.auto) {
       const back = st === 0 || Math.sign(st) !== Math.sign(bus.hand);
-      const rate = st === 0 ? 1.8 + Math.abs(bus.v) * .08 : back ? 2.6 : 1.1; // self-centres when released, faster at speed
+      const R = VP.st[1], rate = st === 0 ? R * 1.6 + Math.abs(bus.v) * .08 : back ? R * 2.2 : R; // self-centres when released, faster at speed; light vehicles steer quicker
       bus.hand += clamp(st - bus.hand, -rate * dt, rate * dt);
     } else bus.hand = clamp(st, -1, 1);
     // 2. less lock at speed, like a real heavy bus
-    const spd = Math.abs(bus.v), maxSt = .6 / (1 + spd * spd * .012);
+    const spd = Math.abs(bus.v), maxSt = VP.st[0] / (1 + spd * spd * VP.st[3]);
     let tgt = bus.hand * maxSt;
     if (bus.dmg > 40) tgt += (Math.sin(performance.now() / 1400) * .01 + .012) * (bus.dmg / 100); // bent steering pulls a little
     // 3. the road wheels follow at a limited rate, slower at speed
-    const slew = (bus.auto ? 1.6 : 1.2) / (1 + spd * .08);
+    const slew = (bus.auto ? Math.max(1.6, VP.st[2]) : VP.st[2]) / (1 + spd * .05);
     bus.steer += clamp(tgt - bus.steer, -slew * dt, slew * dt);
     // 4. turning rate limited by tyre grip, with a little body inertia
     let yawT = bus.v / VP.wb * Math.tan(bus.steer);
-    if (spd > .5) yawT = clamp(yawT, -3.2 / spd, 3.2 / spd);
-    bus.yaw += (yawT - bus.yaw) * Math.min(1, dt * 4.5);
+    const hb = keys.Space && spd > 4 && !bus.auto, grip = VP.st[4] * (hb ? .55 : 1) * (1 - rainAmt * .25); // the handbrake locks the rear wheels: less grip, the back steps out
+    if (spd > .5) { const lim = grip / spd, over = Math.abs(yawT) - lim; if (over > 0) { yawT = Math.sign(yawT) * lim; bus.v -= Math.sign(bus.v) * Math.min(spd, over * spd * .35 * dt); } } // past the tyres' grip: the vehicle runs wide and scrubs speed
+    if (hb) bus.spin = clamp((bus.spin || 0) + bus.steer * spd * .22 * dt * Math.sign(bus.v), -1.4, 1.4); // a handbrake turn
+    bus.yaw += (yawT - bus.yaw) * Math.min(1, dt * VP.st[5]);
     bus.spin = (bus.spin || 0) * Math.pow(.08, dt); const nh = bus.h + (bus.yaw + bus.spin) * dt;
     const nx = bus.x + Math.sin(nh) * bus.v * dt, nz = bus.z + Math.cos(nh) * bus.v * dt;
     busSoft = false; const hit = busHits(nx, nz, nh);
@@ -3946,7 +3980,9 @@ function setCam(i) {
   cineIdx = -1; labels.forEach(l => l.visible = showLabels && i >= 4);
   toast(CAMS[i] + ' camera');
 }
+let camSnap = false; // after a change of area: the camera starts where it was, no swoop in
 function updateCamera(dt) {
+  if (camSnap) { camSnap = false; busG.updateMatrixWorld(true); dt = 10; camPos.copy(camera.position); }
   const shake = bus.shake > 0 ? (bus.shake -= dt, (Math.random() - .5) * .04) : 0;
   const bp = worldV(bus.x, 0, bus.z);
   if (camMode === 0) {
@@ -4139,7 +4175,7 @@ function drawMinimap() {
 // drawn on the road, the minimap and the big map, with turn arrows and distances like a phone's navigation; it reroutes after a wrong turn ----------
 let nav = null; // { dest, pts, cum, len, man, idx, off }
 const navLine = new THREE.MeshBasicMaterial({ color: 0x2f86ff, side: THREE.DoubleSide, transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
-let navMesh = null, navIdx = [];
+let navMesh = null, navIdx = [], CITY = null; // CITY: the places and main roads of the whole city (regions/city.json)
 // what kind of place a name is, as a map icon
 const ICONS = [[/beach|kadappuram|kadal/i, '🏖', 'Beach'], [/airport|terminal/i, '✈️', 'Airport'], [/railway|rly|train/i, '🚉', 'Railway station'], [/bus (stand|station|depot|terminal)|ksrtc/i, '🚌', 'Bus station'],
   [/temple|kshetr|ambalam|devi|siva|vishnu|bhagavathi|sree .*nada/i, '🛕', 'Temple'], [/church|cathedral|basilica|chapel|pally(?!.*masjid)/i, '⛪', 'Church'], [/mosque|masjid|juma|dargah/i, '🕌', 'Mosque'],
@@ -4147,6 +4183,11 @@ const ICONS = [[/beach|kadappuram|kadal/i, '🏖', 'Beach'], [/airport|terminal/
   [/zoo/i, '🦒', 'Zoo'], [/stadium|sports|ground/i, '🏟', 'Stadium'], [/palace|fort|kottaram/i, '🏰', 'Palace / fort'], [/mall|plaza|shopping/i, '🛍', 'Mall'], [/market|chantha/i, '🛒', 'Market'],
   [/park|garden|lake|kayal|akkulam|veli/i, '🌳', 'Park / lake'], [/police/i, '👮', 'Police'], [/secretariat|assembly|office|bhavan|court|collectorate/i, '🏢', 'Office'], [/bank/i, '🏦', 'Bank'], [/post office/i, '✉️', 'Post office'], [/pier|harbour|port/i, '⚓', 'Harbour']];
 const iconOf = en => { for (const [re, ic, k] of ICONS) if (re.test(en)) return [ic, k]; return null; };
+function addCityPlaces() { // the rest of the city: places beyond this area, for search, teleport and directions
+  if (!CITY) return; const KIND = ['Place', 'Junction', 'Place', 'Town', 'Landmark'], key = q => q.en.toLowerCase().replace(/[^a-z]/g, '');
+  const have = new Map(); for (const q of navIdx) { const k = key(q); (have.get(k) || have.set(k, []).get(k)).push(q); }
+  for (const [en, ml, x, z, kd] of CITY.places) { const k = en.toLowerCase().replace(/[^a-z]/g, ''); if ((have.get(k) || []).some(q => Math.abs(q.x - x) < 500 && Math.abs(q.z - z) < 500)) continue;
+    const io = kd === 4 ? iconOf(en) : null; navIdx.push({ en, ml: ml || '', x, z, k: io ? io[1] : KIND[kd] || 'Place', ic: io ? io[0] : '', far: true }); } }
 function buildNavIndex() { // every name a driver might look for in this area
   const seen = new Set(), add = (en, ml, x, z, k, ic) => { if (!en || x < bounds[0] || x > bounds[2] || z < bounds[1] || z > bounds[3]) return; const key = en.toLowerCase(); if (seen.has(key)) return; seen.add(key);
     const io = ic ? [ic, k] : k === 'Shop' || k === 'Road' ? null : iconOf(en); navIdx.push({ en, ml: ml || '', x, z, k: io && k !== 'Town' && k !== 'Junction' ? io[1] : k, ic: io ? io[0] : '' }); };
@@ -4219,10 +4260,16 @@ function maneuvers(pts, cum) {
   man.push({ s: L, type: 'arrive', road: '' });
   return man;
 }
+function navTarget(x, z) { // a destination beyond this area: the point where the way to it leaves the area (the next area is built before the bus gets there)
+  const m = 60, [a, b, c, d] = bounds; if (x > a + m && x < c - m && z > b + m && z < d - m) return null;
+  const dx = x - bus.x, dz = z - bus.z; let t = 1; for (const [p, q, lo, hi] of [[bus.x, dx, a + m, c - m], [bus.z, dz, b + m, d - m]]) { if (q > 0) t = Math.min(t, (hi - p) / q); else if (q < 0) t = Math.min(t, (lo - p) / q); }
+  t = Math.max(0, t); return [bus.x + dx * t, bus.z + dz * t]; }
 function navTo(x, z, name) {
-  const pts = findRoute(x, z); if (!pts) { $('bmInfo').textContent = 'No road route to there from here'; return false; }
-  const cum = cumul(pts); nav = { dest: { x, z, name: name || 'Dropped pin' }, pts, cum, len: cum[cum.length - 1], man: maneuvers(pts, cum), idx: 0, off: 0, arrived: 0 };
-  drawNavLine(); $('bmInfo').textContent = `${nav.dest.name} · ${fmtDist(nav.len)} · ${Math.max(1, Math.round(nav.len / 7 / 60))} min`; $('nav').hidden = false; updateNav(0, true); return true;
+  const via = navTarget(x, z), pts = via ? findRoute(via[0], via[1]) : findRoute(x, z); if (!pts) { $('bmInfo').textContent = 'No road route to there from here'; return false; }
+  const cum = cumul(pts), end = pts[pts.length - 1], extra = via ? Math.hypot(x - end[0], z - end[1]) * 1.3 : 0;
+  nav = { dest: { x, z, name: name || 'Dropped pin' }, pts, cum, len: cum[cum.length - 1], man: maneuvers(pts, cum), idx: 0, off: 0, arrived: 0, via: !!via, extra };
+  if (via) nav.man[nav.man.length - 1] = { ...nav.man[nav.man.length - 1], type: 'straight' };
+  drawNavLine(); $('bmInfo').textContent = `${nav.dest.name} · ${fmtDist(nav.len + nav.extra)} · ${Math.max(1, Math.round((nav.len + nav.extra) / 7 / 60))} min`; $('nav').hidden = false; updateNav(0, true); return true;
 }
 function clearNav() { nav = null; if (navMesh) { root.remove(navMesh); navMesh.geometry.dispose(); navMesh = null; } $('nav').hidden = true; $('bmInfo').textContent = ''; }
 function drawNavLine() {
@@ -4244,60 +4291,70 @@ function updateNav(dt, force) {
   nav.idx = bi; nav.off = bd > 30 ? nav.off + .25 : 0;
   if (nav.off > 2) { const d = nav.dest; if (!navTo(d.x, d.z, d.name)) clearNav(); return; } // a wrong turn: find a new way
   const left = nav.len - bs, m = nav.man.find(q => q.s > bs + 3) || nav.man[nav.man.length - 1], toM = Math.max(0, m.s - bs);
+  if (nav.via && left < 60) { const d = nav.dest; if (!navTo(d.x, d.z, d.name)) clearNav(); return; } // near the edge of the area: the way carries on from here
   if (left < 18) { if (!nav.arrived) nav.arrived = performance.now(); $('navA').textContent = '⚑'; $('navD').textContent = 'You have arrived'; $('navT').textContent = nav.dest.name; $('navR').textContent = '';
     if (performance.now() - nav.arrived > 8000) clearNav(); return; }
   $('navA').textContent = toM > 600 && m.type !== 'arrive' ? ARROW.straight : ARROW[m.type] || ARROW.straight;
   $('navD').textContent = fmtDist(toM);
   const onto = m.road ? (m.roadMl ? ` onto ${m.road} (${m.roadMl})` : ` onto ${m.road}`) : '';
   $('navT').textContent = m.type === 'arrive' ? nav.dest.name : toM > 600 ? 'Continue straight' + (nameAt(bus.x, bus.z)?.name ? ' on ' + nameAt(bus.x, bus.z).name : '') : m.type === 'uturn' ? 'Make a U-turn' + onto : `Turn ${m.type}` + onto;
-  $('navR').textContent = `${fmtDist(left)} · ${Math.max(1, Math.round(left / 7 / 60))} min to ${nav.dest.name}`;
+  $('navR').textContent = `${fmtDist(left + nav.extra)} · ${Math.max(1, Math.round((left + nav.extra) / 7 / 60))} min to ${nav.dest.name}`;
 }
 function drawNavOn(c, P, lw) { // the route and the destination pin, on the minimap or the big map
   if (!nav) return; c.save(); c.strokeStyle = '#1a73e8'; c.lineWidth = lw; c.lineCap = c.lineJoin = 'round'; c.beginPath();
   for (let k = Math.max(0, nav.idx); k < nav.pts.length; k++) { const [x, y] = P(k === nav.idx ? [bus.x, bus.z] : nav.pts[k]); k === nav.idx ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke();
+  if (nav.via) { const e = P(nav.pts[nav.pts.length - 1]), f = P([nav.dest.x, nav.dest.z]); c.setLineDash([lw * 1.2, lw * 1.4]); c.beginPath(); c.moveTo(e[0], e[1]); c.lineTo(f[0], f[1]); c.stroke(); c.setLineDash([]); }
   const [x, y] = P([nav.dest.x, nav.dest.z]); c.fillStyle = '#e53935'; c.strokeStyle = '#fff'; c.lineWidth = lw * .45; c.beginPath(); c.arc(x, y - lw * 2.2, lw * 1.4, Math.PI * .85, Math.PI * .15); c.lineTo(x, y); c.closePath(); c.fill(); c.stroke(); c.restore();
 }
 // the big map: drag to move, wheel or pinch to zoom, tap a spot or a search result to go there
 const BM = { cx: 0, cz: 0, sc: 1, ptr: new Map(), moved: 0, t0: 0, pinch: 0 };
-function openMap() { const m = $('bigmap'); m.hidden = false; for (const k in keys) keys[k] = false; toggleMenu(false); BM.cx = bus.x; BM.cz = bus.z; BM.sc = Math.min(innerWidth, innerHeight) / 900; sizeBM(); drawBigMap(); $('mq').value = ''; listPlaces(''); }
+function openMap() { const m = $('bigmap'); m.hidden = false; BM.sel = null; $('bmGo').disabled = $('bmTp').disabled = true; for (const k in keys) keys[k] = false; toggleMenu(false); BM.cx = bus.x; BM.cz = bus.z; BM.sc = Math.min(innerWidth, innerHeight) / 900; sizeBM(); drawBigMap(); $('mq').value = ''; listPlaces(''); }
 function closeMap() { $('bigmap').hidden = true; $('mq').blur(); }
 function sizeBM() { const cv = $('bm'), r = devicePixelRatio || 1; cv.width = innerWidth * r; cv.height = innerHeight * r; }
 function drawBigMap() {
   if ($('bigmap').hidden) return; const cv = $('bm'), c = cv.getContext('2d'), r = devicePixelRatio || 1, W = cv.width, H = cv.height, [x0, z0] = bounds;
   const P = q => [((q[0] - BM.cx) * BM.sc) * r + W / 2, ((q[1] - BM.cz) * BM.sc) * r + H / 2];
   c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#5f7a4a'; c.fillRect(0, 0, W, H);
+  if (CITY) { c.lineCap = c.lineJoin = 'round'; for (const cls of [2, 1, 0]) { if (cls === 2 && BM.sc < .06) continue; c.strokeStyle = ['#f6c343', '#fbfaf3', 'rgba(251,250,243,.75)'][cls]; c.lineWidth = Math.max(1, [5, 3.2, 2][cls] * Math.min(1.6, BM.sc * 3)) * r; c.beginPath();
+      for (const rd of CITY.roads) { if (rd[0] !== cls) continue; for (let i = 1; i < rd.length; i += 2) { const x = (rd[i] - BM.cx) * BM.sc * r + W / 2, y = (rd[i + 1] - BM.cz) * BM.sc * r + H / 2; i === 1 ? c.moveTo(x, y) : c.lineTo(x, y); } } c.stroke(); } }
   c.setTransform(BM.sc / mapK * r, 0, 0, BM.sc / mapK * r, (x0 - BM.cx) * BM.sc * r + W / 2, (z0 - BM.cz) * BM.sc * r + H / 2); c.imageSmoothingEnabled = true; c.drawImage(mapImg, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
   drawNavOn(c, P, 6 * r);
   c.font = `700 ${12 * r}px system-ui`; c.textAlign = 'center'; c.lineWidth = 3 * r; c.strokeStyle = 'rgba(0,0,0,.6)'; c.fillStyle = '#fff';
-  for (const q of navIdx) { const isPlace = q.k === 'Place' || q.k === 'Town' || q.k === 'Junction'; if (!isPlace && !q.ic && !(q.k === 'Landmark' && BM.sc > .5)) continue; if (q.ic && !isPlace && BM.sc < .25 && q.k !== 'Beach' && q.k !== 'Airport' && q.k !== 'Railway station') continue;
+  for (const q of navIdx) { const isPlace = q.k === 'Place' || q.k === 'Town' || q.k === 'Junction'; if (q.far && (q.k === 'Junction' ? BM.sc < .5 : q.k === 'Place' ? BM.sc < .12 : q.k !== 'Town' && BM.sc < .3)) continue; if (!isPlace && !q.ic && !(q.k === 'Landmark' && BM.sc > .5)) continue; if (q.ic && !isPlace && BM.sc < .25 && q.k !== 'Beach' && q.k !== 'Airport' && q.k !== 'Railway station') continue;
     const [x, y] = P([q.x, q.z]); if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
     if (q.ic) { c.save(); c.font = `${18 * r}px system-ui`; c.fillStyle = 'rgba(255,255,255,.92)'; c.beginPath(); c.arc(x, y - 10 * r, 13 * r, 0, 7); c.fill(); c.fillStyle = '#000'; c.fillText(q.ic, x, y - 4 * r); c.restore();
       if (BM.sc > .35 || q.k === 'Beach') { c.strokeText(q.en, x, y + 16 * r); c.fillText(q.en, x, y + 16 * r); } }
     else { c.strokeText(q.en, x, y); c.fillText(q.en, x, y); } }
+  if (BM.sel && !(nav && nav.dest.x === BM.sel.x && nav.dest.z === BM.sel.z)) { const [x, y] = P([BM.sel.x, BM.sel.z]), l = 6 * r; c.save(); c.fillStyle = '#f5b800'; c.strokeStyle = '#111'; c.lineWidth = 2.5 * r; c.beginPath(); c.arc(x, y - l * 2.2, l * 1.4, Math.PI * .85, Math.PI * .15); c.lineTo(x, y); c.closePath(); c.fill(); c.stroke(); c.restore(); }
   const [bx, by] = P([bus.x, bus.z]); c.save(); c.translate(bx, by); c.rotate(-bus.h + Math.PI); c.fillStyle = '#c8102e'; c.strokeStyle = '#fff'; c.lineWidth = 3 * r; c.beginPath(); c.moveTo(0, -14 * r); c.lineTo(9 * r, 10 * r); c.lineTo(-9 * r, 10 * r); c.closePath(); c.fill(); c.stroke(); c.restore();
 }
+function bmPick(x, z, name) { BM.sel = { x, z, name }; const d = Math.hypot(x - bus.x, z - bus.z); $('bmInfo').textContent = `${name} · ${fmtDist(d)} away`; $('bmGo').disabled = $('bmTp').disabled = false; }
+function teleport(x, z) { // go straight there: in this area the vehicle is moved; elsewhere that area is built around the spot
+  closeMap(); const r = regionAt(x, z); if (!r) return;
+  if (r.id === REGION.id) { spawnAt(x, z); if (busHits(bus.x, bus.z, bus.h)) placeOnNearestRoad(); bus.v = 0; camSnap = true; return; }
+  switchRegion(r, tripState({ r: r.id, x, z, v: 0, go: 1, nav: undefined })); }
 function listPlaces(q) {
   const box = $('mres'); box.textContent = ''; q = q.trim().toLowerCase();
   const hits = (q ? navIdx.filter(p => p.en.toLowerCase().includes(q) || p.ml.includes(q) || p.k.toLowerCase().includes(q)) : navIdx.filter(p => p.ic || p.k === 'Town' || p.k === 'Place'))
     .map(p => ({ p, d: Math.hypot(p.x - bus.x, p.z - bus.z), pre: q && p.en.toLowerCase().startsWith(q) ? 0 : 1 })).sort((a, b) => a.pre - b.pre || a.d - b.d).slice(0, 8);
   for (const { p, d } of hits) { const b = document.createElement('button'); b.innerHTML = `<b></b> <span></span>`; b.firstChild.textContent = (p.ic ? p.ic + ' ' : '') + p.en + (p.ml ? ' · ' + p.ml : ''); b.lastChild.textContent = `${p.k} · ${fmtDist(d)}`;
-    b.onclick = () => { if (navTo(p.x, p.z, p.en)) { BM.cx = (p.x + bus.x) / 2; BM.cz = (p.z + bus.z) / 2; BM.sc = Math.min(2, Math.min(innerWidth, innerHeight) * .7 / Math.max(80, Math.hypot(p.x - bus.x, p.z - bus.z))); } drawBigMap(); }; box.appendChild(b); }
+    b.onclick = () => { bmPick(p.x, p.z, p.en); BM.cx = (p.x + bus.x) / 2; BM.cz = (p.z + bus.z) / 2; BM.sc = clamp(Math.min(innerWidth, innerHeight) * .7 / Math.max(80, Math.hypot(p.x - bus.x, p.z - bus.z)), .02, 2); drawBigMap(); }; box.appendChild(b); }
 }
 function initMapUI() {
   const cv = $('bm');
   $('bMap').onclick = () => $('bigmap').hidden ? openMap() : closeMap(); $('mapbox').onclick = openMap;
-  $('bmX').onclick = closeMap; $('bmGo').onclick = closeMap; $('bmClr').onclick = () => { clearNav(); drawBigMap(); }; $('navX').onclick = clearNav;
+  $('bmX').onclick = closeMap; $('bmGo').onclick = () => { if (BM.sel && navTo(BM.sel.x, BM.sel.z, BM.sel.name)) closeMap(); }; $('bmTp').onclick = () => { if (BM.sel) teleport(BM.sel.x, BM.sel.z); }; $('bmClr').onclick = () => { clearNav(); drawBigMap(); }; $('navX').onclick = clearNav;
   $('mq').oninput = e => listPlaces(e.target.value); $('mq').onkeydown = e => { if (e.key === 'Escape') closeMap(); if (e.key === 'Enter') $('mres').firstChild?.click(); e.stopPropagation(); };
   addEventListener('resize', () => { if (!$('bigmap').hidden) { sizeBM(); drawBigMap(); } });
-  cv.addEventListener('wheel', e => { e.preventDefault(); const k = Math.exp(-e.deltaY * .0015), wx = BM.cx + (e.clientX - innerWidth / 2) / BM.sc, wz = BM.cz + (e.clientY - innerHeight / 2) / BM.sc; BM.sc = clamp(BM.sc * k, .08, 6); BM.cx = wx - (e.clientX - innerWidth / 2) / BM.sc; BM.cz = wz - (e.clientY - innerHeight / 2) / BM.sc; drawBigMap(); }, { passive: false });
+  cv.addEventListener('wheel', e => { e.preventDefault(); const k = Math.exp(-e.deltaY * .0015), wx = BM.cx + (e.clientX - innerWidth / 2) / BM.sc, wz = BM.cz + (e.clientY - innerHeight / 2) / BM.sc; BM.sc = clamp(BM.sc * k, .02, 6); BM.cx = wx - (e.clientX - innerWidth / 2) / BM.sc; BM.cz = wz - (e.clientY - innerHeight / 2) / BM.sc; drawBigMap(); }, { passive: false });
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); BM.ptr.set(e.pointerId, [e.clientX, e.clientY]); if (BM.ptr.size === 1) { BM.moved = 0; BM.t0 = performance.now(); } BM.pinch = 0; });
   cv.addEventListener('pointermove', e => { const o = BM.ptr.get(e.pointerId); if (!o) return; const nw = [e.clientX, e.clientY];
     if (BM.ptr.size === 1) { BM.cx -= (nw[0] - o[0]) / BM.sc; BM.cz -= (nw[1] - o[1]) / BM.sc; BM.moved += Math.hypot(nw[0] - o[0], nw[1] - o[1]); }
-    else { const [a, b] = [...BM.ptr.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); BM.ptr.set(e.pointerId, nw); const [a2, b2] = [...BM.ptr.values()], d1 = Math.hypot(a2[0] - b2[0], a2[1] - b2[1]); if (d0 > 0) BM.sc = clamp(BM.sc * d1 / d0, .08, 6); BM.moved += 99; }
+    else { const [a, b] = [...BM.ptr.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); BM.ptr.set(e.pointerId, nw); const [a2, b2] = [...BM.ptr.values()], d1 = Math.hypot(a2[0] - b2[0], a2[1] - b2[1]); if (d0 > 0) BM.sc = clamp(BM.sc * d1 / d0, .02, 6); BM.moved += 99; }
     BM.ptr.set(e.pointerId, nw); drawBigMap(); });
   const up = e => { if (!BM.ptr.has(e.pointerId)) return; const single = BM.ptr.size === 1; BM.ptr.delete(e.pointerId);
     if (single && BM.moved < 8 && performance.now() - BM.t0 < 500) { const x = BM.cx + (e.clientX - innerWidth / 2) / BM.sc, z = BM.cz + (e.clientY - innerHeight / 2) / BM.sc;
-      let nm = null, nd = 40; for (const q of navIdx) { const d = Math.hypot(q.x - x, q.z - z); if (d < nd) { nd = d; nm = q.en; } } navTo(x, z, nm || 'Dropped pin'); drawBigMap(); } };
+      let nm = null, nd = 14 / BM.sc, at = null; for (const q of navIdx) { const d = Math.hypot(q.x - x, q.z - z); if (d < nd) { nd = d; nm = q.en; at = q; } } bmPick(at ? at.x : x, at ? at.z : z, nm || 'Dropped pin'); drawBigMap(); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 }
 
@@ -4373,6 +4430,7 @@ async function start(saved) {
     if (!rid) { saved = null; rid = (REGIONS.find(r => r.name === 'East Fort') || REGIONS[0]).id; }
     REGION = REGIONS.find(r => r.id === rid);
     $('loadh').textContent = REGION.name; setLoad(`Loading ${REGION.name}…`, .08);
+    CITY = window.TRIV_REGIONS ? TRIV_REGIONS.city : await fetch('regions/city.json?v=' + BUILD, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
     D = await loadRegionData(rid); // each area of the city is its own map file; the single-file version carries them all inside
     await document.fonts.load('800 40px "Baloo Chettan 2"', 'പാളയം').catch(() => {});
     route = V(D.route); rcum = cumul(route); RLEN = rcum[rcum.length - 1]; routeS = V(D.routeS);
@@ -4383,20 +4441,20 @@ async function start(saved) {
     setLoad(`Raising ${D.buildings.length.toLocaleString()} buildings and shops…`, .3); await frame(); buildBuildings(); indexRoadTiles(); buildBridges(); buildRailway();
     setLoad('Building landmarks…', .5); await frame(); buildLandmarks(); buildFamous(); buildStops();
     setLoad('Planting coconut palms…', .6); await frame(); buildGreenery();
-    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildFestivals(); buildBusySpots(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); initMapUI();
+    setLoad('Starting traffic and people…', .8); await frame(); buildBus(); buildTraffic(); keepAdded(buildSignals); buildStreetscape(); buildPeds(); buildRain(); buildPolice(); buildTeaStalls(); buildFlexAndBunting(); buildAnimals(); buildFestivals(); buildBusySpots(); buildCine(); buildLabels(); buildStreetSigns(); buildHumps(); buildLocals(); buildMinimap(); buildNavIndex(); addCityPlaces(); initMapUI(); if (saved?.nav) navTo(...saved.nav);
     { setLoad('Checking every road is clear…', .95); await frame(); const dyn = new Set([busG, rainSys, puddles, ...Object.values(pedIM), ...vehicles.map(v => v.mesh), ...specials.map(v => v.mesh)].filter(Boolean)); if (train) for (const k in train) if (train[k]?.isObject3D) dyn.add(train[k]);
       const tSw = performance.now(), sw = sweepRoads(dyn), nSplit = splitStatic(dyn); console.info("road sweep", sw, Math.round(performance.now() - tSw) + " ms", 'split', nSplit, 'tiles', tiles.size); freeGeoArrays(); }
     applyClock(true); sizeRT(); toggleTilt(); toggleTilt(); toggleTilt();
     if (!saved || saved.x === undefined) { // a fresh start: at East Fort, or in the middle of the area
       const c = D.region ? D.region.cell : [0, 0, 0, 0], ef = REGION.name === 'East Fort' ? PLACES[0] : null;
       if (ef) spawnNear((ef[2] - 76.949) * 111320 * Math.cos(8.4935 * Math.PI / 180), -(ef[1] - 8.4935) * 110574); else spawnNear((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); }
-    if (saved && saved.go) { spawnNear(saved.x, saved.z); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; } }
+    if (saved && saved.go) { spawnAt(saved.x, saved.z); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; } }
     else if (saved && saved.x !== undefined) { Object.assign(bus, { x: saved.x, z: saved.z, h: saved.h, v: saved.v || 0, fare: saved.fare || 0, rdir: saved.rdir || 1 }); if (saved.clk) { CLOCK.min = saved.clk[0]; CLOCK.day = saved.clk[1]; rateIdx = saved.clk[2] ?? rateIdx; $('bRate').textContent = RATES[rateIdx][1]; applyClock(true); } if (saved.auto) toggleAuto(); setDest(); }
-    setVehicle(saved?.veh || 'bus');
+    if (saved?.dmg) bus.dmgBy = Object.assign({}, saved.dmg, { [VP.k]: saved.dmg[VP.k] || [0, false] }); setVehicle(saved?.veh || 'bus'); if (saved?.x !== undefined) camSnap = true;
     camera.position.copy(worldV(bus.x, 40, bus.z - 60)); camPos.copy(camera.position);
     setCam(saved?.cam ?? 0);
     window.claude?.hot?.snapshot?.(() => tripState());
-    $('area').textContent = REGION.name; buildGoTo();
+    $('area').textContent = REGION.name; try { sessionStorage.removeItem('triv-shot'); } catch (e) {}
     { // send every scenery piece to the GPU once, so the JavaScript copies of its vertices can be freed; afterwards only nearby tiles are drawn
       const fc = []; for (const t of tiles.values()) t.detail.visible = t.mid.visible = true; root.traverse(o => { if (o.userData.tile && o.frustumCulled) { o.frustumCulled = false; fc.push(o); } });
       renderer.render(scene, camera); fc.forEach(o => o.frustumCulled = true); }

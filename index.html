@@ -129,6 +129,9 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 @media(max-width:720px){#menu{grid-template-columns:1fr;grid-template-rows:auto auto 1fr auto}#pmHead{grid-column:1;padding:16px 18px 4px}#pmTitle{font-size:28px}#pmTitle span{font-size:13px}#pmPaused{font-size:24px}
   #pmList{flex-direction:row;flex-wrap:wrap;padding:8px 14px;gap:0}#pmList button{font-size:16px;padding:4px 14px 4px 8px}#pmBody{padding:10px 18px}#pmFoot{grid-column:1;padding:8px 18px;font-size:11px}#pmFoot .hint{display:none}#pmBody .row{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}}
 body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast){visibility:hidden}
+#switch.quiet,#load.quiet{background:#000 center/cover no-repeat}#switch.quiet>*:not(.spin),#load.quiet>div{display:none}
+.spin{position:fixed;right:22px;bottom:22px;width:26px;height:26px;border-radius:50%;border:3px solid rgba(255,255,255,.35);border-top-color:#f5b800;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+#bmTop button:disabled{opacity:.4;cursor:default}
 /* ---- big map ---- */
 #bmTop{background:rgba(3,8,10,.86);border-radius:4px;border-left:4px solid #f5b800}#bmTop .row button{border-radius:3px}
 @media(prefers-reduced-motion:reduce){#toast,#loadbar{transition:none}#menu.open,#pmBody section,#pmList button,#pmList button::before{animation:none;transition:none}}
@@ -137,6 +140,7 @@ body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast){visibility:hidden}
 </head>
 <body>
 <div id="load"><div><h1 id="loadh">Trivandrum bus ride</h1><p>Drive anywhere in Thiruvananthapuram, on a miniature model of the real streets</p><div id="loadtrack"><div id="loadbar"></div></div><div id="loadmsg">Loading the map…</div></div></div>
+<script>try{const s=sessionStorage.getItem('triv-shot');if(s&&(location.hash.includes('trip=')||(window.name||'').startsWith('triv-trip:'))){const l=document.getElementById('load');l.classList.add('quiet');l.style.backgroundImage='url('+s+')';l.insertAdjacentHTML('beforeend','<i class="spin"></i>');}}catch(e){}</script>
 <div id="stage"></div>
 <div id="top">
   <button id="bMenu" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button><button id="bMap" aria-label="Map and directions">🗺</button>
@@ -145,11 +149,10 @@ body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast){visibility:hidden}
 <div id="menu" role="dialog" aria-label="Pause menu">
   <div id="pmHead"><div id="pmTitle">TRIVANDRUM<span>തിരുവനന്തപുരം</span></div><div id="pmPaused">PAUSED</div></div>
   <nav id="pmList" aria-label="Sections">
-    <button data-go="resume">Resume</button><button data-go="map">Map</button><button data-sec="goto">Go to</button><button data-sec="veh">Vehicle</button><button data-sec="cam">Camera</button>
+    <button data-go="resume">Resume</button><button data-go="map">Map</button><button data-sec="veh">Vehicle</button><button data-sec="cam">Camera</button>
     <button data-sec="drive">Driving</button><button data-sec="time">Time &amp; weather</button><button data-sec="view">Display</button><button data-sec="keys">Controls</button>
   </nav>
   <div id="pmBody">
-    <section data-sec="goto"><h3>Go to</h3><p class="sub">Jump to a part of the city</p><div class="row" id="goto"></div></section>
     <section data-sec="veh"><h3>Vehicle</h3><p class="sub">Each keeps its own damage</p><div class="row" id="vehs"></div></section>
     <section data-sec="cam"><h3>Camera</h3><div class="row" id="cams"></div></section>
     <section data-sec="drive"><h3>Driving</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bReset">Reset &amp; repair</button></div></section>
@@ -176,9 +179,9 @@ body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast){visibility:hidden}
 <div id="toast" class="panel"></div>
 <div id="nav" class="panel" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
 <div id="bigmap" hidden><canvas id="bm"></canvas>
-  <div id="bmTop" class="panel"><input id="mq" type="search" placeholder="Search a place, road, shop…" autocomplete="off" aria-label="Search places in this area"><div id="mres"></div><div id="bmInfo"></div>
-    <div class="row"><button id="bmGo">Start</button><button id="bmClr">Clear route</button><button id="bmX">Close</button></div><small>Tap the map to drop a pin · drag to move · pinch or scroll to zoom</small></div></div>
+  <div id="bmTop" class="panel"><input id="mq" type="search" placeholder="Search any place in Thiruvananthapuram…" autocomplete="off" aria-label="Search places in this area"><div id="mres"></div><div id="bmInfo"></div>
+    <div class="row"><button id="bmGo" disabled>➜ Directions</button><button id="bmTp" disabled>✦ Teleport</button><button id="bmClr">Clear route</button><button id="bmX">Close</button></div><small>Search or tap any place in the city · drag to move · pinch or scroll to zoom</small></div></div>
 <div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button></div>
-<script type="module" src="game.js?v=20270101b"></script>
+<script type="module" src="game.js?v=20270101c"></script>
 </body>
 </html>
