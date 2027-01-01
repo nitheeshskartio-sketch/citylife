@@ -43,6 +43,12 @@ plus ₹15 a km (at least ₹40), a taxi is ₹50 plus ₹20 a km (at least ₹7
 and the booking is cancelled. A ride carries on across areas. Turn the service off any time; nothing
 else about the drive changes.
 
+Every vehicle sits on springs: the nose dives when you brake, the tail squats when you pull away,
+the body leans out in a bend and bounces over humps and kerbs. Gravity works on slopes and flyover
+ramps (let go of the brake on a slope and you roll), and fast over a crest or a hump the wheels leave
+the road, with no grip until you land. Push past the tyres' grip or pull the handbrake and they slide,
+leaving marks on the road with smoke and a screech.
+
 You can also get out and walk. Press F and you step out by the driver's door; the vehicle stays
 where you left it, and traffic waits behind it. On foot, W A S D walk in the direction the camera
 faces, the mouse turns the camera (click the view to capture the mouse, Esc to let it go; on a touch

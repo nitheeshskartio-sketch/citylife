@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101s'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101t'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -2141,10 +2141,10 @@ function animVeh(o, mesh, speed, h, dt, kind) {
   const acc = (speed - (o.pv ?? speed)) / Math.max(dt, 1e-3); o.pv = speed; o.acc = (o.acc || 0) + (acc - (o.acc || 0)) * Math.min(1, dt * 5);
   const yr = wrapA(h - (o.ph_ ?? h)) / Math.max(dt, 1e-3); o.ph_ = h; o.yr = (o.yr || 0) + (yr - (o.yr || 0)) * Math.min(1, dt * 6);
   const lat = speed * o.yr, soft = kind === 'bus' ? 1.4 : kind === 'auto' ? 1.6 : 1;
-  o.pitch = (o.pitch || 0) + (clamp(-o.acc * .009 * soft, -.05, .05) - (o.pitch || 0)) * Math.min(1, dt * 6);
+  { const w = kind === 'bus' ? 6 : 8.5, K = w * w, Cd = 2 * .42 * w, pT = clamp(-o.acc * .01 * soft, -.055, .055), h2 = Math.min(dt, .04); o.pitch = o.pitch || 0; o.pV = (o.pV || 0) + (K * (pT - o.pitch) - Cd * (o.pV || 0)) * h2; o.pitch += o.pV * h2; } // springs: it dives, squats and settles
   o.dist = (o.dist || 0) + speed * dt;
   if (kind === 'scooter') { mesh.rotation.z = (mesh.rotation.z || 0) + (clamp(-lat * .09, -.45, .45) - mesh.rotation.z) * Math.min(1, dt * 5); ud.body.rotation.x = o.pitch * .5; }
-  else { o.roll = (o.roll || 0) + (clamp(lat * .012 * soft, -.06, .06) - (o.roll || 0)) * Math.min(1, dt * 4); ud.body.rotation.set(o.pitch, 0, o.roll); }
+  else { const w = kind === 'bus' ? 5.5 : 8, rT = clamp(lat * .013 * soft, -.07, .07), h2 = Math.min(dt, .04); o.roll = o.roll || 0; o.rV = (o.rV || 0) + (w * w * (rT - o.roll) - 2 * .4 * w * (o.rV || 0)) * h2; o.roll += o.rV * h2; ud.body.rotation.set(o.pitch, 0, o.roll); }
   ud.body.position.y = Math.sin(o.dist * 1.7) * .012 * Math.min(1, speed / 6) + Math.sin(o.dist * .53 + 1) * .008 * Math.min(1, speed / 6);
   const wb = kind === 'bus' ? 7.1 : kind === 'auto' ? 1.85 : kind === 'scooter' ? 1.17 : 2.7, st = clamp(Math.atan(wb * o.yr / Math.max(speed, 1.5)), -.55, .55);
   for (const w of ud.wheels) { w.spin.rotation.x += speed * dt / w.r; if (w.front) w.steer.rotation.y += (st - w.steer.rotation.y) * Math.min(1, dt * 8); }
@@ -4575,7 +4575,7 @@ function setVehicle(k, keep, mesh) { // mesh: this model instead of a new one (y
   if (pvMesh) { busG.remove(pvMesh); pvMesh = null; }
   for (const o of busKids.concat(decals)) o.visible = v.k === 'bus'; // the bus's dents and cracks go with it
   if (v.make) { pvMesh = mesh || v.make(); pvMesh.traverse(o => { if (o.isMesh) o.castShadow = o.material !== clearMat && !(o.material && o.material.map); }); busG.add(pvMesh); }
-  VP = v; setLights(lightMode);
+  VP = v; setLights(lightMode); if (bus.susp) bus.susp.y = null; // the new body starts resting on its springs
   $('stopbox').style.display = v.k === 'bus' ? '' : 'none'; $('bDoor').style.display = v.k === 'bus' ? '' : 'none';
   document.querySelectorAll('#vehs button').forEach(b => b.classList.toggle('on', b.dataset.k === v.k));
   if (!keep && busHits(bus.x, bus.z, bus.h)) placeOnNearestRoad(); // a bigger vehicle may not fit where the small one stood
@@ -4723,6 +4723,7 @@ function repairBus() {
   placeOnNearestRoad();
 }
 function placeOnNearestRoad() { // the bus is put on the nearest clear spot of a proper road (not a lane or a flyover deck), in the left lane, facing the way it was nearly facing
+  if (bus.susp) bus.susp.y = null;
   let best = null; const cands = []; const hx = Math.sin(bus.h), hz = Math.cos(bus.h);
   for (const pass of [2, 3]) { for (const r of roadsP) { if (r.br || r.cls > pass || r.w < 4.5) continue;
       for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i], b = r.p[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz; if (L2 < 1) continue;
@@ -4881,10 +4882,15 @@ function updateBus(dt) {
   if (bus.turn > 0 && bus.auto) { /* handled above */ }
   else {
     if (bus.doorOpen) { bus.v *= Math.pow(.01, dt); thr = 0; }
+    if (bus.susp?.air) { thr = 0; brk = 0; } // wheels off the ground: nothing to push or brake against
     if (thr) { if (bus.v < -.2) bus.v += 7 * dt; else bus.v += VP.acc * thr * dt * (1 - bus.v / (VP.vmax * (1 - bus.dmg / 160))); } // tops out near 90 km/h
     if (brk) { if (bus.v > .2) bus.v -= 7 * brk * dt; else if (!bus.auto) bus.v = Math.max(-4, bus.v - 2 * dt); else bus.v = Math.max(0, bus.v - 7 * dt); }
     if (!thr && !brk) bus.v -= Math.sign(bus.v) * Math.min(Math.abs(bus.v), (.35 + Math.abs(bus.v) * .03) * dt);
-    if (TERR && !bus.sunk) { const fx = Math.sin(bus.h), fz = Math.cos(bus.h), gr = (terrH(bus.x + fx * 2, bus.z + fz * 2) - terrH(bus.x - fx * 2, bus.z - fz * 2)) / 4; bus.grade = gr; if (thr || Math.abs(bus.v) > .6) bus.v -= 9.8 * gr * dt * .8; }
+    if (!bus.sunk) { const fx = Math.sin(bus.h), fz = Math.cos(bus.h), ha = VP.wb / 2 + .2; // gravity along the slope: hills, flyover ramps and bridge approaches
+      const gr = TERR ? (terrH(bus.x + fx * 2, bus.z + fz * 2) - terrH(bus.x - fx * 2, bus.z - fz * 2)) / 4 : 0; bus.grade = gr;
+      const gR = (elevAt(bus.x + fx * ha, bus.z + fz * ha, fx, fz, true) - elevAt(bus.x - fx * ha, bus.z - fz * ha, fx, fz, true)) / (2 * ha), G = gr + clamp(gR, -.3, .3);
+      const held = (brk && Math.abs(bus.v) < .5) || keys.Space || (Math.abs(G) < .04 && Math.abs(bus.v) < .3); // brakes, the handbrake, or too gentle a slope to start rolling
+      if (!held && !bus.susp?.air) bus.v -= 9.8 * G * dt * .85; }
     // 1. hands on the wheel: keys move the wheel gradually, so a tap gives a small correction and holding gives full lock
     if (!bus.auto) {
       const back = st === 0 || Math.sign(st) !== Math.sign(bus.hand);
@@ -4899,9 +4905,9 @@ function updateBus(dt) {
     const slew = (bus.auto ? Math.max(1.6, VP.st[2]) : VP.st[2]) / (1 + spd * .05);
     bus.steer += clamp(tgt - bus.steer, -slew * dt, slew * dt);
     // 4. turning rate limited by tyre grip, with a little body inertia
-    let yawT = bus.v / VP.wb * Math.tan(bus.steer);
-    const hb = keys.Space && spd > 4 && !bus.auto, grip = VP.st[4] * (hb ? .55 : 1) * (1 - rainAmt * .25); // the handbrake locks the rear wheels: less grip, the back steps out
-    if (spd > .5) { const lim = grip / spd, over = Math.abs(yawT) - lim; if (over > 0) { yawT = Math.sign(yawT) * lim; bus.v -= Math.sign(bus.v) * Math.min(spd, over * spd * .35 * dt); } } // past the tyres' grip: the vehicle runs wide and scrubs speed
+    let yawT = bus.susp?.air ? bus.yaw : bus.v / VP.wb * Math.tan(bus.steer);
+    const hb = keys.Space && spd > 4 && !bus.auto, grip = VP.st[4] * (hb ? .55 : 1) * (1 - rainAmt * .25) * clamp(1 + (bus.susp?.p || 0) * 3, .82, 1.2); /* weight on the front wheels under braking turns the car in, lifting off them under power pushes it wide */ // the handbrake locks the rear wheels: less grip, the back steps out
+    bus.skid = hb ? 1 : 0; if (spd > .5) { const lim = grip / spd, over = Math.abs(yawT) - lim; if (over > .05 * lim) bus.skid = Math.max(bus.skid, clamp(over / lim * 3, 0, 1)); if (over > 0) { yawT = Math.sign(yawT) * lim; bus.v -= Math.sign(bus.v) * Math.min(spd, over * spd * .35 * dt); } } // past the tyres' grip: the vehicle runs wide and scrubs speed
     if (hb) bus.spin = clamp((bus.spin || 0) + bus.steer * spd * .22 * dt * Math.sign(bus.v), -1.4, 1.4); // a handbrake turn
     bus.yaw += (yawT - bus.yaw) * Math.min(1, dt * VP.st[5]);
     bus.spin = (bus.spin || 0) * Math.pow(.08, dt); const nh = bus.h + (bus.yaw + bus.spin) * dt;
@@ -4982,9 +4988,7 @@ function updateBus(dt) {
   bus.door += ((bus.doorOpen ? 1 : 0) - bus.door) * Math.min(1, dt * 4);
   // visuals
   busG.position.set(bus.x, 0, bus.z); busG.rotation.y = bus.h;
-  bus.roll += (clamp(-bus.yaw * Math.abs(bus.v) * .01, -.045, .045) - bus.roll) * Math.min(1, dt * 2.5);
   const bAcc = (bus.v - (bus.pv ?? bus.v)) / Math.max(dt, 1e-3); bus.pv = bus.v; bus.acc = (bus.acc || 0) + (bAcc - (bus.acc || 0)) * Math.min(1, dt * 4);
-  bus.pitch = (bus.pitch || 0) + (clamp(-bus.acc * .011, -.04, .04) - (bus.pitch || 0)) * Math.min(1, dt * 5);
   bus.odo = (bus.odo || 0) + Math.abs(bus.v) * dt; const sv = Math.min(1, Math.abs(bus.v) / 6);
   const fh = Math.sin(bus.h), fc = Math.cos(bus.h), hF = humpAt(bus.x + fh * 3.5, bus.z + fc * 3.5), hB = humpAt(bus.x - fh * 3.4, bus.z - fc * 3.4);
   const crossed = (key, x, z) => { const p = bus[key + 'p'] || [x, z], d = Math.hypot(x - p[0], z - p[1]); bus[key + 'p'] = [x, z]; if (d > 6) return 0; let m = 0; for (let k = 0, n = Math.ceil(d / .25); k <= n; k++) m = Math.max(m, humpAt(p[0] + (x - p[0]) * k / Math.max(n, 1), p[1] + (z - p[1]) * k / Math.max(n, 1))); return m; }; // the whole path since the last frame, so a slow frame cannot skip a hump
@@ -4992,11 +4996,28 @@ function updateBus(dt) {
   for (const [hh, key] of [[cF, 'hf'], [cB, 'hb']]) { if (hh > .05 && !bus[key]) { const sp = Math.abs(bus.v); bus.jolt = Math.min(.16, .03 + sp * .012); if (sp > 3) bus.shake = Math.min(.45, sp * .035); if (sp > 1.5) blip(55, .18, 'triangle', .12);
       if (key === 'hf' && sp > 6.5 && !bus.auto) { toast(`Speed hump! Slow down (${Math.round(sp * 3.6)} km/h)`); if (riders.length) bus.rating = Math.max(1, bus.rating - .15); } } bus[key] = hh > .05; }
   bus.jolt = Math.max(0, (bus.jolt || 0) - dt * .5); bus.joltT = (bus.joltT || 0) + dt * 22;
-  const eF = elevAt(bus.x + fh * 3.5, bus.z + fc * 3.5, fh, fc, true) + hF, eB = elevAt(bus.x - fh * 3.4, bus.z - fc * 3.4, fh, fc, true) + hB;
-  busG.rotation.order = 'YXZ'; busG.rotation.z = bus.roll + (bus.sink || 0) * (bus.sinkR || 0); busG.rotation.x = bus.pitch - Math.atan2(eF - eB, 6.9) + (bus.sink || 0) * .18 - (TERR ? Math.atan(bus.grade || 0) : 0); // nose down as it sinks
+  // suspension: a spring and damper at each corner. The body is pushed by the road under each wheel, pitched by braking (nose dives) and accelerating
+  // (tail squats), and leans out in a bend; it overshoots and settles. Springs only push: gravity alone pulls it down, so fast over a crest, a hump
+  // or off a kerb the wheels leave the road (no grip up there) and it lands with a thump
+  const SP = bus.susp ||= { p: 0, pv: 0, r: 0, rv: 0, y: null, yv: 0, air: false };
+  const heavy = VP.k === 'bus' || VP.k === 'lorry', w0 = heavy ? 6.2 : VP.k === 'scooter' ? 12 : VP.k === 'auto' ? 8 : 9.5, K = w0 * w0, Cd = 2 * (heavy ? .32 : .4) * w0;
+  const ha = VP.wb / 2 + .15, tw = Math.min(VP.hw * .85, .85), lx = Math.cos(bus.h), lz = -Math.sin(bus.h);
+  const gAt = (a, sd) => { const x = bus.x + fh * a + lx * tw * sd, z = bus.z + fc * a + lz * tw * sd; return elevAt(x, z, fh, fc, true) + humpAt(x, z); };
+  const eFL = gAt(ha, 1), eFR = gAt(ha, -1), eRL = gAt(-ha, 1), eRR = gAt(-ha, -1), yRoad = (eFL + eFR + eRL + eRR) / 4;
+  const pRoad = -Math.atan2((eFL + eFR - eRL - eRR) / 2, 2 * ha), rRoad = VP.k === 'scooter' ? 0 : Math.atan2((eFL + eRL - eFR - eRR) / 2, 2 * tw);
+  const pT = pRoad + clamp(-bus.acc * (heavy ? .012 : .0075), -.055, .055), rT = rRoad + (VP.k === 'scooter' ? 0 : clamp(-(bus.yaw + (bus.spin || 0)) * Math.abs(bus.v) * (heavy ? .016 : .0095), -.075, .075));
+  const sub = Math.max(1, Math.ceil(dt / .01)), h2 = dt / sub; if (SP.y === null || Math.abs(SP.y - yRoad) > 3) { SP.y = yRoad; SP.yv = 0; }
+  let landV = 0;
+  for (let i = 0; i < sub; i++) { // small steps, so stiff springs stay steady on a slow frame
+    SP.pv += (K * (pT - SP.p) - Cd * SP.pv) * h2; SP.p += SP.pv * h2; SP.rv += (K * (rT - SP.r) - Cd * SP.rv) * h2; SP.r += SP.rv * h2;
+    const gap = SP.y - yRoad; let a = K * -gap - Cd * SP.yv; if (gap > .015) a = -9.8; else a = Math.max(a, -9.8); // off the ground: falling
+    SP.yv += a * h2; SP.y += SP.yv * h2; if (SP.y < yRoad - .25) { if (SP.yv < -2.2) landV = Math.max(landV, -SP.yv); SP.y = yRoad - .25; SP.yv = Math.max(SP.yv, 0); } }
+  const wasAir = SP.air; SP.air = SP.y - yRoad > .05; if (wasAir && !SP.air && SP.yv < -2) landV = Math.max(landV, -SP.yv);
+  if (landV > 2.2) { bus.shake = Math.min(.6, landV * .08); thud(); if (landV > 5) damage(landV * 1.5, { k: 'e', lx: 0, lz: 0 }); }
+  busG.rotation.order = 'YXZ'; busG.rotation.z = SP.r + (bus.sink || 0) * (bus.sinkR || 0); busG.rotation.x = SP.p + (bus.sink || 0) * .18 - (TERR ? Math.atan(bus.grade || 0) : 0); // nose down as it sinks
   if ((bus.wT = (bus.wT || 0) - dt) < 0) { bus.wT = .15; if (!bus.sunk && deepWaterAt(bus.x, bus.z)) { bus.sunk = true; bus.sinkR = (Math.random() - .5) * .5; splash(); } }
   if (bus.sunk) { bus.sink = Math.min(1, (bus.sink || 0) + dt * .45); bus.v *= Math.pow(.03, dt); bus.auto = false; } else bus.sink = Math.max(0, (bus.sink || 0) - dt * 2);
-  busG.position.y = -(bus.sink || 0) * Math.min(2.2, VP.k === 'bus' || VP.k === 'lorry' ? 2.2 : 1.4) + (eF + eB) / 2 + (Math.sin(bus.odo * 1.3) * .014 + Math.sin(bus.odo * .41 + 2) * .01) * sv + Math.sin(bus.joltT) * bus.jolt * Math.min(1, bus.jolt * 12);
+  busG.position.y = -(bus.sink || 0) * Math.min(2.2, VP.k === 'bus' || VP.k === 'lorry' ? 2.2 : 1.4) + SP.y + (Math.sin(bus.odo * 1.3) * .012 + Math.sin(bus.odo * .41 + 2) * .008) * sv * (SP.air ? 0 : 1); skidFx(dt);
   doorPanel.position.z = 2.9 - bus.door * 1.05; doorPanel.position.x = 1.27 + bus.door * .04;
   for (const w of busWheels) { w.w.rotation.x += bus.v / .52 * dt; if (w.front) w.piv.rotation.y = bus.steer; }
   if (pvMesh) { const ud = pvMesh.userData; for (const w of ud.wheels || []) { w.spin.rotation.x += bus.v * dt / w.r; if (w.front) w.steer.rotation.y = bus.steer; }
@@ -5027,6 +5048,22 @@ function updateBus(dt) {
   $('pax').textContent = `${riders.length}/${CAP}`; $('fare').textContent = '₹' + bus.fare; cashHud(dt); $('rate').textContent = '★ ' + bus.rating.toFixed(1);
   bus.ps = pr.s; bus.pd = pr.d;
 }
+// skids: tyre marks left on the road, smoke from the tyres and a screech, while the tyres slide (past their grip, or on the handbrake)
+let skidIM = null, skidN = 0, smokeP = [], skidSnd = null, skidAcc = 0, smokeAcc = 0;
+function skidFx(dt) { const k = bus.skid || 0, sp = Math.abs(bus.v), on = k > .15 && sp > 3 && !bus.susp?.air && !VP.foot;
+  if (!skidIM) { const m = new THREE.MeshBasicMaterial({ color: 0x101010, transparent: true, opacity: .42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    skidIM = new THREE.InstancedMesh(new THREE.PlaneGeometry(.2, .42).rotateX(-Math.PI / 2), m, 700); skidIM.frustumCulled = false; skidIM.renderOrder = 1; const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < 700; i++) skidIM.setMatrixAt(i, z); root.add(skidIM);
+    const tx = canvasTex(64, 64, (c, w, h) => { const gr = c.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(235,235,235,.9)'); gr.addColorStop(1, 'rgba(235,235,235,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
+    for (let i = 0; i < 36; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, transparent: true, depthWrite: false, opacity: 0 })); s.visible = false; root.add(s); smokeP.push({ s, t: 9 }); } }
+  const ha = VP.wb / 2, tw = VP.hw * .8, fh = Math.sin(bus.h), fc = Math.cos(bus.h), lx = Math.cos(bus.h), lz = -Math.sin(bus.h);
+  const wheels = VP.k === 'scooter' ? [[-ha, 0]] : [[-ha, 1], [-ha, -1]];
+  if (on) { skidAcc += sp * dt; const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bus.h + (bus.spin || 0) * .3), V3 = new THREE.Vector3(), S3 = new THREE.Vector3(1, 1, 1);
+    while (skidAcc > .32) { skidAcc -= .32; for (const [a, sd] of wheels) { const x = bus.x + fh * a + lx * tw * sd, z = bus.z + fc * a + lz * tw * sd; skidIM.setMatrixAt(skidN, M4.compose(V3.set(x, elevAt(x, z, fh, fc, true) + .03, z), Q, S3)); skidN = (skidN + 1) % 700; } }
+    skidIM.instanceMatrix.needsUpdate = true;
+    if ((smokeAcc += dt * k * Math.min(1, sp / 8)) > .07) { smokeAcc = 0; for (const [a, sd] of wheels) { const P = smokeP.find(q => q.t > 1.6); if (!P) break; const x = bus.x + fh * a + lx * tw * sd, z = bus.z + fc * a + lz * tw * sd; P.t = 0; P.x = x; P.z = z; P.y = elevAt(x, z, fh, fc, true) + .3; P.s.visible = true; } } }
+  for (const P of smokeP) { if (P.t > 1.6) { if (P.s.visible) P.s.visible = false; continue; } P.t += dt; const u = P.t / 1.6; P.s.position.set(P.x, P.y + u * 1.2, P.z); P.s.scale.setScalar(.6 + u * 2.6); P.s.material.opacity = .45 * (1 - u); }
+  if (ac && !muted) { if (!skidSnd) { skidSnd = noiseSrc(2100, 7); } skidSnd.g.gain.setTargetAtTime(on ? .045 * Math.min(1, k + .3) * Math.min(1, sp / 10) : 0, ac.currentTime, .05); skidSnd.f.frequency.setTargetAtTime(1700 + Math.min(900, sp * 40), ac.currentTime, .1); }
+  else if (skidSnd && muted) skidSnd.g.gain.value = 0; }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function setDoor(o) { if (o && VP.k !== 'bus') return; if (o && Math.abs(bus.v) > .8) { toast('Stop the bus before opening the doors'); return; } if (!o && bus.doorOpen) bus.indR = 4; bus.doorOpen = o; $('bDoor').classList.toggle('on', o); if (o) bell(); }
 function setDest() {
