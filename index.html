@@ -179,6 +179,7 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 .ltip{margin:26px auto 0;max-width:min(420px,84vw);font:600 13px/1.4 system-ui;color:#e8e4da;opacity:.8}.ltip::before{content:'Tip · ';color:var(--gold);font-weight:800}
 #load{transition:opacity .45s}#load.gone{opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#switch.trans .ltrack i{animation:none;left:0;width:100%}#load,#switch.trans{transition:none}}
+#perfbox{position:fixed;left:10px;top:74px;z-index:6;margin:0;padding:6px 9px;background:rgba(0,0,0,.62);color:#e8f5e0;font:600 11px/1.45 ui-monospace,monospace;border-radius:6px;pointer-events:none;white-space:pre}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -186,6 +187,7 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 <div id="load"><div><h1 id="loadh">CityLife</h1><p>Drive anywhere in Thiruvananthapuram, on a miniature model of the real streets</p><div id="loadtrack"><div id="loadbar"></div></div><div id="loadmsg">Loading the map…</div></div></div>
 <script>try{const s=sessionStorage.getItem('triv-shot');if(s&&(sessionStorage.getItem('triv-trip')||location.hash.includes('trip=')||(window.name||'').startsWith('triv-trip:'))){const l=document.getElementById('load'),n=sessionStorage.getItem('triv-next');l.classList.add('trans');l.style.setProperty('--shot','url('+s+')');if(n)document.getElementById('loadh').textContent=n;const lp=l.querySelector('p');lp.textContent='Now entering';lp.parentNode.insertBefore(lp,document.getElementById('loadh'));const T=['Press F to get out and walk, and F again by a vehicle to get in','Hold Space for the handbrake','Press C to change the camera','Hold Shift to run when on foot','Brake before a bend: the nose dips and the car turns in','Go easy over the speed humps, or the wheels leave the road'];l.firstElementChild.insertAdjacentHTML('beforeend','<div class="ltip"></div>');l.querySelector('.ltip').textContent=T[Math.floor(Math.random()*T.length)];}}catch(e){}</script>
 <div id="stage"></div>
+<pre id="perfbox" hidden></pre>
 <div id="top">
   <button id="bMenu" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button><button id="bMap" aria-label="Map and directions">🗺</button>
   <div id="clock" class="panel"><b id="clk">07:30 AM</b><span id="clkd">Monday</span></div><div id="area" class="panel"></div><div id="cash"><b id="cashV">₹0</b><i id="cashP"></i></div>
@@ -201,13 +203,13 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
     <section data-sec="cam"><h3>Camera</h3><div class="row" id="cams"></div></section>
     <section data-sec="drive"><h3>Driving</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bLights">Lights: on</button><button id="bReset">Reset &amp; repair</button><button id="bTaxi">Taxi service: off</button><button id="bFresh">Start over</button></div></section>
     <section data-sec="time"><h3>Time &amp; weather</h3><div id="clkp"></div><div class="row"><button id="bTime">Day</button><button id="bRate">1 min/s</button><button id="bWx">Clear</button><button id="bSeason">Season: ordinary</button></div></section>
-    <section data-sec="view"><h3>Display</h3><div class="row"><button id="bTilt">Toy lens</button><button id="bLbl">Labels</button></div></section>
+    <section data-sec="view"><h3>Display</h3><div class="row"><button id="bTilt">Toy lens</button><button id="bLbl">Labels</button><button id="bGfx">Graphics: Auto</button><button id="bPerf">Performance readout</button></div></section>
     <section data-sec="keys"><h3>Controls</h3>
       <div id="help">
         <p><kbd>W</kbd><kbd>S</kbd> drive / brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake</p>
         <p><kbd>H</kbd> horn · <kbd>E</kbd> doors · <kbd>P</kbd> autopilot · <kbd>R</kbd> repair &amp; reset</p>
         <p><kbd>J</kbd> taxi service on / off (in the autorickshaw or the taxi) · <kbd>Y</kbd> accept a ride · <kbd>X</kbd> turn it down</p>
-        <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> lights (on · bright · off) · <kbd>O</kbd> labels · <kbd>T</kbd> toy lens · <kbd>U</kbd> sound</p>
+        <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> lights (on · bright · off) · <kbd>O</kbd> labels · <kbd>T</kbd> toy lens · <kbd>U</kbd> sound · <kbd>`</kbd> performance readout</p>
         <p><kbd>N</kbd> skip ahead in time · <kbd>B</kbd> clock speed · <kbd>K</kbd> weather</p>
         <p><kbd>F</kbd> get out and walk, or get into the vehicle beside you · on foot: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · mouse to look · <kbd>Shift</kbd> run · <kbd>Space</kbd> jump · <kbd>C</kbd> camera</p>
         <p><kbd>V</kbd> change vehicle · <kbd>M</kbd> map &amp; directions · <kbd>Esc</kbd> pause / back</p>
@@ -235,6 +237,6 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 </div>
 <div id="nav" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
 <div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button><button id="tf" aria-label="Get in or out">⇆</button></div><div id="stam" hidden><i id="stamI"></i></div>
-<script type="module" src="game.js?v=20270101y"></script>
+<script type="module" src="game.js?v=20270102a"></script>
 </body>
 </html>

@@ -53,6 +53,11 @@ The game remembers where you were: your place, vehicle, its damage, fares, the c
 camera are saved in the browser every few seconds, and reopening the game carries on from there.
 **Start over** in the menu (tap it twice) clears that and starts again at East Fort.
 
+**Graphics** in the menu (Display) picks Auto, High, Medium or Low: Auto lowers and raises the quality by
+itself as the frame rate changes; the others hold one level. **Performance readout** (or the <kbd>`</kbd> key)
+shows the frame rate, frame time, how long the game's work and the drawing take, memory, draw calls,
+triangles, and how much traffic and how many people are about.
+
 You can also get out and walk. Press F and you step out by the driver's door; the vehicle stays
 where you left it, and traffic waits behind it. On foot, W A S D walk in the direction the camera
 faces, the mouse turns the camera (click the view to capture the mouse, Esc to let it go; on a touch

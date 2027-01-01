@@ -27,7 +27,7 @@ if (isTouch) document.body.classList.add('touchy');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = true; renderer.info.autoReset = false; // counted over the whole frame (all passes), reset at its start
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 $('stage').appendChild(renderer.domElement);
@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101y'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270102a'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1009,10 +1009,11 @@ function stepTile(t, until) { // build part of a tile's detail; true when it is 
   if (!t.job) t.job = { out: { walls: new GB(true), roofs: new GB(), shops: new GB(true), shops2: new GB(true), tanks: [], extra: [] }, i: 0, st: 0 };
   const j = t.job; while (j.i < t.bld.length) { bldBody(t.bld[j.i++], j.out); if (performance.now() > until) return false; }
   const first = !t.streetOnce; // obstacles (walls, parked bikes, lamps) are registered once per tile
-  if (!t.roads) j.st = 3;
-  while (j.st < 3) { const st = j.st++, tq = performance.now(); if (t.roads) [edgesTile, wallsTile, scapeTile][st](t, j.out.extra, first); tileStats.maxStage = Math.max(tileStats.maxStage || 0, performance.now() - tq); if (until !== Infinity) return false; } // one street stage per frame, then the assembly in a frame of its own
+  if (!t.roads) j.st = 6;
+  while (j.st < 6) { const st = j.st++, tq = performance.now(); if (t.roads) [edgesTile, wallsTile, wallsTile2, greenStage, yardStage, scapeTile][st](t, j.out.extra, first); tileStats.maxStage = Math.max(tileStats.maxStage || 0, performance.now() - tq);  if (until !== Infinity) return false; } // one street stage per frame, then the assembly in a frame of its own
   t.streetOnce = true;
-  const tf = performance.now(); finishTile(t, j.out); tileStats.maxFinish = Math.max(tileStats.maxFinish, performance.now() - tf); t.job = null; if (t.proxy) t.proxy.visible = !t.detail.visible; return true;
+  const tf = performance.now(); if (!j.ms) { j.ms = finishTile(t, j.out); if (until !== Infinity) { tileStats.maxFinish = Math.max(tileStats.maxFinish, performance.now() - tf); return false; } } // the meshes in one frame, hidden…
+  sweepTile(t, j.ms); tileStats.maxFinish = Math.max(tileStats.maxFinish, performance.now() - tf); t.job = null; // …cleared off the roads and shown in the next if (t.proxy) t.proxy.visible = !t.detail.visible; return true;
 }
 const tileStats = { maxPump: 0, maxFinish: 0 };
 function pumpTiles(budget) { const t0 = performance.now(); while (tileQ.length && performance.now() - t0 < budget) { if (stepTile(tileQ[0], t0 + budget)) tileQ.shift(); } tileStats.maxPump = Math.max(tileStats.maxPump, performance.now() - t0); }
@@ -1142,6 +1143,8 @@ function finishTile(t, out) {
   if (out.walls.p.length) add(new THREE.Mesh(out.walls.geo(), bldMat), true, true); if (out.roofs.p.length) add(new THREE.Mesh(out.roofs.geo(), roofMat), true, true); if (out.shops.p.length) add(new THREE.Mesh(out.shops.geo(), shopMat), true, false); if (out.shops2 && out.shops2.p.length) add(new THREE.Mesh(out.shops2.geo(), shopMat2), true, false);
   if (out.tanks.length) { const im = new THREE.InstancedMesh(tankGeo, tankMat, out.tanks.length), mt = new THREE.Matrix4(); out.tanks.forEach((q, i) => im.setMatrixAt(i, mt.makeTranslation(q[0], q[1], q[2]))); im.computeBoundingSphere(); add(im, true, false); }
   for (const m of out.extra) { if (m.isInstancedMesh) m.computeBoundingSphere(); t.group.add(m); ms.push(m); }
+  for (const m of ms) { m.userData.wasVis = m.visible; m.visible = false; } return ms; }
+function sweepTile(t, ms) { for (const m of ms) { m.visible = m.userData.wasVis; delete m.userData.wasVis; }
   t.bMeshes = ms; t.built = true; t.group.updateMatrixWorld(true); sweepRoads(new Set(), t.group, ms);
 }
 function dropTileBuildings(t) { for (const m of t.bMeshes || []) { t.group.remove(m); if (!m.isInstancedMesh) m.geometry.dispose(); else m.dispose(); } t.bMeshes = null; t.built = false; }
@@ -1263,13 +1266,15 @@ function compounds(t, gb, post, yard, first) {
         const ix = (A1[0] + B1[0]) / 2, iz = (A1[1] + B1[1]) / 2; const dx = cx - ix, dz = cz - iz, dl = Math.hypot(dx, dz) || 1; if (rnd() < .8) yard.push([ix + dx / dl * 1.6 + tx * (rnd() < .5 ? 2 : -2), iz + dz / dl * 1.6 + tz * (rnd() < .5 ? 2 : -2)]); } } }
   return taken;
 }
-function wallsTile(t, out, first) {
-  const gb = new GB(), cols = [0xeae3d2, 0xb3573b, 0xd2ccbe, 0xe0d6a8, 0xa9503a], cap = C(0x8f8a80), gate = C(0x2b3036), yard = [];
+function wallsTile(t, out, first) { // compound walls first; the walls along the roads follow in the next frame (wallsTile2)
+  const gb = new GB(), cap = C(0x8f8a80), yard = [];
   const post = (x, z, w, h, col) => { const r = w / 2; const P = (dx, y, dz) => [x + dx, y, z + dz];
     gb.vquad(P(-r, 0, -r), P(r, 0, -r), P(r, h, -r), P(-r, h, -r), col, col); gb.vquad(P(r, 0, -r), P(r, 0, r), P(r, h, r), P(r, h, -r), col, col);
     gb.vquad(P(r, 0, r), P(-r, 0, r), P(-r, h, r), P(r, h, r), col, col); gb.vquad(P(-r, 0, r), P(-r, 0, -r), P(-r, h, -r), P(-r, h, r), col, col);
     gb.quad(P(-r, h, -r), P(r, h, -r), P(r, h, r), P(-r, h, r), cap); };
-  const taken = compounds(t, gb, post, yard, first);
+  t.wj = { gb, post, yard, taken: compounds(t, gb, post, yard, first) }; }
+function wallsTile2(t, out, first) {
+  const { gb, post, yard, taken } = t.wj; t.wj = null; const cols = [0xeae3d2, 0xb3573b, 0xd2ccbe, 0xe0d6a8, 0xa9503a], cap = C(0x8f8a80), gate = C(0x2b3036);
   for (const ri of t.roads) { const r = roadsP[ri]; // walls along the empty plots of inner roads, with a gate now and then
     if (r.br || r.cls !== 2) continue; const L = r.c[r.c.length - 1];
     for (const side of [-1, 1]) { seed = tseed(ri, side, 777); let s = 2 + rnd() * 4; const off = side * (r.w / 2 + 1.0);
@@ -1288,10 +1293,11 @@ function wallsTile(t, out, first) {
           if (rnd() < .45 && s1 + 2.6 < L - 2) { const g2 = P(s1 + 2.6); post(g2[0], g2[1], .42, h + .25, col);
             gb.vquad([e[0], .05, e[1]], [g2[0], .05, g2[1]], [g2[0], h + .1, g2[1]], [e[0], h + .1, e[1]], gate, gate.clone().multiplyScalar(1.4)); } }
         s = s1 + 2.6; } } }
-  greenTile(t, out, first);
   if (gb.p.length) { const m = new THREE.Mesh(gb.geo(), vcDS); m.castShadow = m.receiveShadow = true; out.push(m); }
-  yardTile(yard.filter(([x, z]) => !inBuilding(x, z) && !onRoad(x, z, 1.2)), out, first, t);
+  t.yard = yard; // trees and the yards follow in frames of their own (each seeds its own randomness, so the tile comes out the same)
 }
+const greenStage = (t, out, first) => greenTile(t, out, first);
+const yardStage = (t, out, first) => { const y = t.yard || []; t.yard = null; yardTile(y.filter(([x, z]) => !inBuilding(x, z) && !onRoad(x, z, 1.2)), out, first, t); };
 
 // ---------- landmarks ----------
 function buildLandmarks() {
@@ -2365,13 +2371,31 @@ function respawnVeh(v) {
 // overlap test on what is actually drawn (vehicles show a smoothed pose slightly off their lane point)
 const poseOf = (o) => o.rx !== undefined ? { x: o.rx, z: o.rz, h: o.rh, len: o.len, hw: o.hw } : o;
 const hitR = (a, b, pad) => obbHit(poseOf(a), poseOf(b), pad);
-function updateTraffic(dt) {
+// ---------- spatial grids and view tests: each NPC looks only at what is near it, and far or unseen ones are updated less often ----------
+function makeGrid(cs) { const m = new Map(), K = (i, j) => (i + 4096) * 8192 + j + 4096; return {
+  clear() { for (const a of m.values()) a.length = 0; },
+  add(o, x, z) { const k = K(Math.floor(x / cs), Math.floor(z / cs)); let a = m.get(k); if (!a) m.set(k, a = []); a.push(o); },
+  near(x, z, r, out) { out.length = 0; const i0 = Math.floor((x - r) / cs), i1 = Math.floor((x + r) / cs), j0 = Math.floor((z - r) / cs), j1 = Math.floor((z + r) / cs);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = m.get(K(i, j)); if (a) for (let n = 0; n < a.length; n++) out.push(a[n]); } return out; } }; }
+const vehGrid = makeGrid(16), pedGrid = makeGrid(12), vehGridP = makeGrid(8), _nb = [], _nb2 = [], _nb3 = [];
+const viewFr = new THREE.Frustum(), _pmV = new THREE.Matrix4(), _sph = new THREE.Sphere();
+let lodFrame = 0;
+function updateViewFrustum() { camera.updateMatrixWorld(); _pmV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); viewFr.setFromProjectionMatrix(_pmV); lodFrame++; }
+function inView(x, z, r = 6) { _sph.center.set(x * S, 0, z * S); _sph.radius = r * S + 2 * S; return viewFr.intersectsSphere(_sph); } // scene units are the world scaled by S
+function updateTraffic(dtF) {
+  updateViewFrustum(); const dt = dtF;
   const all = vehicles.concat([{ x: bus.x, z: bus.z, h: bus.h, len: VP.len + .1, hw: VP.hw + .05, isBus: true }], specials.map(sp => ({ x: sp.x, z: sp.z, h: sp.h, len: sp.len, hw: 1, speed: sp.v })), blockers.filter(b => b.on));
+  vehGrid.clear(); for (const o of all) { const Q = poseOf(o); vehGrid.add(o, Q.x, Q.z); }
+  pedGrid.clear(); for (const p of peds) if (p.mode !== 'hide' && !p.inBus) pedGrid.add(p, p.x, p.z);
   for (const v of vehicles) {
     if (v.sleep) { if (!v.away) { v.away = true; v.mesh.visible = false; v.x = v.rx = 1e5 + v.len * 50; v.z = v.rz = 1e5; v.speed = 0; } continue; }
     if (v.away) { v.away = false; v.mesh.visible = true; respawnVeh(v); }
+    // far away and out of sight: the same driving, worked out every third frame (with the time that has passed), and no wheel or body animation
+    const dB = Math.hypot((v.rx ?? v.x) - bus.x, (v.rz ?? v.z) - bus.z), seen = dB < 60 || inView(v.rx ?? v.x, v.rz ?? v.z, v.len), lod = !seen && dB > 160;
+    v.lodDt = (v.lodDt || 0) + dtF; if (lod && (lodFrame + (v.i3 ??= Math.floor(rnd() * 3))) % 3) continue;
+    const dt = Math.min(v.lodDt, .15); v.lodDt = 0;
     const P = poseOf(v), fx = Math.sin(P.h), fz = Math.cos(P.h); let block = false, behind = null;
-    for (const o of all) { if (o === v) continue; const Q = poseOf(o), dx = Q.x - P.x, dz = Q.z - P.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue; if (o.face && fx * o.face[0] + fz * o.face[1] < .3) continue; // a gate only stops traffic heading for the track
+    for (const o of vehGrid.near(P.x, P.z, 32, _nb)) { if (o === v) continue; const Q = poseOf(o), dx = Q.x - P.x, dz = Q.z - P.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue; if (o.face && fx * o.face[0] + fz * o.face[1] < .3) continue; // a gate only stops traffic heading for the track
       const al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx), gap = (v.len + o.len) / 2 + 2 + v.speed * .9;
       if (al > 0 && al < gap && lat < (v.hw + o.hw + .5)) { block = true; behind = o; break; } }
     // something solid (pole, mast, parked object) right in front: stop
@@ -2380,7 +2404,7 @@ function updateTraffic(dt) {
     v.yo = (v.yo || 0) + ((sb ? 2.2 : v.halt ? 1.1 : 0) - (v.yo || 0)) * Math.min(1, dt * 1.5);
     const lk = links[v.link], line = sigAhead(lk, v.link, v.dir, v.s, v.speed, v.len / 2 + .3);
     v.queued = line !== null || (behind && (behind.queued || behind.isBus && bus.doorOpen));
-    for (const p of peds) { if (p.mode === 'hide' || p.inBus) continue; const dx = p.x - P.x, dz = p.z - P.z; if (Math.abs(dx) > 12 || Math.abs(dz) > 12) continue; const al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx); if (al > 0 && al < v.len / 2 + 3 && lat < v.hw + .4) { block = true; break; } }
+    for (const p of pedGrid.near(P.x, P.z, 13, _nb2)) { if (p.mode === 'hide' || p.inBus) continue; const dx = p.x - P.x, dz = p.z - P.z; if (Math.abs(dx) > 12 || Math.abs(dz) > 12) continue; const al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx); if (al > 0 && al < v.len / 2 + 3 && lat < v.hw + .4) { block = true; break; } }
     v.wildB = false; if (!block) for (const a of wild) { if (!a.onRd) continue; const dx = a.x - P.x, dz = a.z - P.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue; const al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx); if (al > 0 && al < v.len / 2 + a.len / 2 + (a.t === 'elephant' ? 14 : 4) + v.speed && lat < v.hw + a.hw + 1.2) { block = true; v.wildB = true; break; } } // wild animals on the road: everyone stops and waits, well back from elephants
     // overtaking: only past a vehicle that is really stopped (not queuing at a signal), on a straight stretch away from junctions,
     // with the overtaking lane and the oncoming traffic clear for a long way; stay out until well past, then drift back left
@@ -2437,12 +2461,12 @@ function updateTraffic(dt) {
     if (wasKn && !v.kn && Math.abs(wrapA(v.rh - v.th)) > .6) v.dead = true; // knocked crooked across the road: it stays put (the driver shaken) and is replaced out of sight, never driving off sideways to find its lane
     let rx = v.rx, rz = v.rz;
     // never drive into anything: if the drawn pose now overlaps a vehicle it did not overlap before, undo this step and stop
-    if (!v.kn && rs && rs[0] !== undefined) for (const o of all) { if (o === v) continue; const Q = poseOf(o); if (Math.abs(Q.x - rx) > 15 || Math.abs(Q.z - rz) > 15) continue;
+    if (!v.kn && rs && rs[0] !== undefined) for (const o of vehGrid.near(rx, rz, 17, _nb3)) { if (o === v) continue; const Q = poseOf(o); if (Math.abs(Q.x - rx) > 15 || Math.abs(Q.z - rz) > 15) continue;
       if (!hitR(v, o, .1)) continue; const now = [v.rx, v.rz, v.rh]; [v.rx, v.rz, v.rh] = rs; const before = hitR(v, o, .1), d0 = Math.hypot(Q.x - rs[0], Q.z - rs[1]); [v.rx, v.rz, v.rh] = now; if (before && Math.hypot(Q.x - v.rx, Q.z - v.rz) >= d0 - .01) continue; // already touching: only moving apart is allowed
       [v.rx, v.rz, v.rh, v.fx, v.fz, v.bx, v.bz] = rs; [v.s, v.link, v.dir, v.x, v.z, v.h] = save; v.speed = 0; rx = v.rx; rz = v.rz; break; }
     const shx = Math.sin(v.rh), shz = Math.cos(v.rh), ey0 = CROSS.length ? elevAt(rx, rz, shx, shz) : 0, ey = v.ey === undefined || Math.abs(ey0 - v.ey) > 2.5 ? ey0 : v.ey + (ey0 - v.ey) * Math.min(1, dt * 7); v.ey = ey; v.mesh.position.set(rx, ey, rz); v.mesh.rotation.y = v.rh; /* the body turns with the car (this was lost inside a comment: every car kept the heading it was spawned with). ey is eased, so small steps where ramps overlap don't jolt */
     v.mesh.rotation.x = ey > 0 || v.mesh.rotation.x ? -Math.atan2(elevAt(rx + shx * v.len / 2, rz + shz * v.len / 2, shx, shz) - elevAt(rx - shx * v.len / 2, rz - shz * v.len / 2, shx, shz), v.len) : 0;
-    animVeh(v, v.mesh, v.speed, v.rh, dt, v.heavy ? 'bus' : v.t);
+    if (seen) animVeh(v, v.mesh, v.speed, v.rh, dt, v.heavy ? 'bus' : v.t); else { v.pv = undefined; v.ph_ = undefined; } // unseen: no wheels or springs to move (restarting cleanly when it comes into view)
     if (v.onCall && v.mesh.userData.flash) { v.fl = (v.fl || 0) + dt; const on = Math.floor(v.fl * 6) % 2; v.mesh.userData.flash.forEach((m, k) => m.emissiveIntensity = (k % 2 === on) ? 6 : .1); } // on a call: lights flashing
   }
 }
@@ -4442,7 +4466,7 @@ function specialBehind(x, z, h, range = 70) {
 }
 
 // ---------- pedestrians & passengers (instanced) ----------
-const NPED = 300, WALKERS = 160; const peds = []; let pedIM = {};
+const NPED = 300, WALKERS = 160; const peds = [], pedsByRoute = new Map(); let pedIM = {};
 const SKIN = [0x5a3a26, 0x6e4630, 0x8a5a3c, 0x7a4e34, 0x9a6a48, 0x4a2f20];
 const SHIRT = [0xffffff, 0x2f6fb0, 0xd9d2c0, 0x7fb3d5, 0xc0392b, 0x27ae60, 0xf1c40f, 0x8e44ad, 0xecf0f1, 0x34495e, 0xe67e22, 0x16a085];
 const SAREE = [0xc0392b, 0x16a085, 0xf39c12, 0x8e44ad, 0x2980b9, 0xd35400, 0x27ae60, 0xe84393, 0xf5e6c4];
@@ -4589,17 +4613,22 @@ function posePed(p, moving, sit, rail) {
   if (p.skirt && !sit) put(pedIM.skirt, i, sway, hipY + .02, 0, moving ? Math.sin(ph * 2) * .03 * a : 0, 0, f * S * (1 + .1 * a * Math.abs(Math.sin(ph))), (hipY - .06) * p.tall, f * S * .85, pyaw * .7);
   else pedIM.skirt.setMatrixAt(i, _zero);
 }
-function updatePeds(dt) {
+function updatePeds(dtF) {
   const door = L2W(1.85, 2.9);
+  vehGridP.clear(); for (const v of vehicles) if (!v.away) vehGridP.add(v, v.rx ?? v.x, v.rz ?? v.z);
+  const byR = pedsByRoute; for (const a of byR.values()) a.length = 0; for (const q of peds) if (q.mode === 'walk') { let a = byR.get(q.r); if (!a) byR.set(q.r, a = []); a.push(q); }
   for (const p of peds) {
     const i = p.i;
+    // walkers far away and out of sight: the same walk, worked out every third frame
+    p.lodDt = (p.lodDt || 0) + dtF; if (p.mode === 'walk' && !p.hidden) { const dB = Math.hypot(p.x - bus.x, p.z - bus.z); if (dB > 90 && !inView(p.x, p.z, 2) && (lodFrame + p.i) % 3) continue; }
+    const dt = Math.min(p.lodDt, .15); p.lodDt = 0;
     if (p.mode === 'hide' || p.gone) { if (!p.hidden) { for (const k of ['torso', 'head', 'hair', 'skirt', 'hips', 'bun', 'umb', 'bag']) pedIM[k].setMatrixAt(i, _zero); for (const k of [0, 1]) for (const n of ['thigh', 'shin', 'foot', 'uarm', 'farm']) pedIM[n].setMatrixAt(i * 2 + k, _zero); p.hidden = true; } continue; }
     p.hidden = false;
     let moving = false, sit = false, rail = false;
     if (p.mode === 'walk') {
       const bc = Math.cos(bus.h), bsn = Math.sin(bus.h), bdx = p.x - bus.x, bdz = p.z - bus.z, inFoot = Math.abs(bdx * bc - bdz * bsn) < 1.8 && Math.abs(bdx * bsn + bdz * bc) < 6.2;
       let nearBus = !inFoot && Math.hypot(bdx, bdz) < 7.5;
-      if (!nearBus) for (const v of vehicles) { const dx = (v.rx ?? v.x) - p.x, dz = (v.rz ?? v.z) - p.z; if (Math.abs(dx) < 6 && Math.abs(dz) < 6 && dx * dx + dz * dz < (v.len / 2 + 2.2) ** 2) { nearBus = true; break; } }
+      if (!nearBus) for (const v of vehGridP.near(p.x, p.z, 7, _nb)) { const dx = (v.rx ?? v.x) - p.x, dz = (v.rz ?? v.z) - p.z; if (Math.abs(dx) < 6 && Math.abs(dz) < 6 && dx * dx + dz * dz < (v.len / 2 + 2.2) ** 2) { nearBus = true; break; } }
       if (!nearBus) for (const v of specials) if (Math.hypot(v.x - p.x, v.z - p.z) < 5) { nearBus = true; break; }
       const onCarriage = onRoad(p.x, p.z, -.2, false); if (onCarriage) nearBus = false; // never freeze in a traffic lane: keep going and clear it
       const L = p.s1, lead = p.pair && p.pair.mode === 'walk' ? p.pair : null;
@@ -4613,7 +4642,7 @@ function updatePeds(dt) {
       if (!lead && rem < .05 && p.v < .35) { p.dir = -p.dir; p.v = 0; p.turnT = .9; } // turn round at the end of the walk, on the spot
       p.s = clamp(p.s, p.s0, p.s1);
       // keep right of people coming the other way, drift a little like real walkers
-      let side = 0; if (!lead) for (const q of peds) { if (q === p || q.r !== p.r || q.mode !== 'walk' || q.pair === p) continue; const ds = (q.s - p.s) * p.dir; if (ds > 0 && ds < 4.5 && Math.abs(q.off - p.off - (q.lat || 0) + (p.lat || 0)) < .7) { side = q.dir !== p.dir ? .6 : (ds < 1.6 ? .55 : 0); break; } }
+      let side = 0; if (!lead) for (const q of byR.get(p.r) || peds) { if (q === p || q.r !== p.r || q.mode !== 'walk' || q.pair === p) continue; const ds = (q.s - p.s) * p.dir; if (ds > 0 && ds < 4.5 && Math.abs(q.off - p.off - (q.lat || 0) + (p.lat || 0)) < .7) { side = q.dir !== p.dir ? .6 : (ds < 1.6 ? .55 : 0); break; } }
       if (lead) side = lead.lat || 0;
       p.lat = (p.lat || 0) + ((side * -Math.sign(p.off) * (p.dir > 0 ? 1 : -1) * 0 + side * (p.off > 0 ? -1 : 1)) - (p.lat || 0)) * Math.min(1, dt * 1.5);
       const wob = Math.sin(p.s * .21 + p.i) * .06, [x, z, tx, tz] = along(p.r.p, p.r.c, p.s), sg = p.off < 0 ? -1 : 1;
@@ -4667,14 +4696,22 @@ const VEHS = [
   { k: 'scooter', name: 'Bike / scooter', st: [.7, 4.2, 5.2, .006, 8.8, 10], mass: 0.2, ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.62, -.2], make: () => playerScooter() },
   { k: 'lorry', name: 'Lorry', st: [.6, 1.5, 1.7, .01, 4, 5], mass: 10, ic: '🚚', len: 7.7, hw: 1.2, wb: 4.6, vmax: 27, acc: 2.8, cam: [5.5, -15, 2, 8], eye: [-.55, 2.36, 2.6], make: () => playerLorry() }];
 let VP = VEHS[0], pvMesh = null, busKids = null;
+// models of your vehicles are kept and reused, never rebuilt on each switch (building one takes 10-40 ms, and the old one's GPU buffers would linger)
+const vehPool = {}, POOLMAX = 2;
+let sharedGeos = null;
+function freeModel(m) { sharedGeos ||= new Set([...wheelGeos.values(), ...lowWheels.values()]); // dispose of what only this model owns
+  m.traverse(o => { if (o.geometry && !sharedGeos.has(o.geometry)) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const x of ms) if (x.userData?.own) x.dispose(); }); }
+function poolModel(m) { if (!m) return; const k = m.userData.mk; if (!k) { m.traverse(o => { const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const x of ms) if (x.userData?.own) x.dispose(); }); return; } // a traffic or parked vehicle's copy: only its own paint to free
+  const a = vehPool[k] ||= []; if (a.includes(m)) return; if (a.length < POOLMAX) a.push(m); else freeModel(m); }
+function newModel(v) { const a = vehPool[v.k]; if (a && a.length) return a.pop(); const m = v.make(); m.userData.mk = v.k; return m; }
 function setVehicle(k, keep, mesh) { // mesh: this model instead of a new one (your own car again, or the very vehicle you got into) // keep: the vehicle is put exactly where bus.x, bus.z say (getting into one, or out on foot)
   const v = k === 'foot' ? FOOTV : VEHS.find(q => q.k === k) || VEHS[0], was = VP;
   if (!busKids) busKids = busG.children.filter(o => o !== headL && o !== headL.target && o !== busBeam && !decals.includes(o));
   const dm = bus.dmgBy ||= {}; dm[VP.k] = [bus.dmg, bus.broken]; [bus.dmg, bus.broken] = dm[v.k] || [0, false]; drawDamage(); // each vehicle keeps its own damage
   if (bus.doorOpen) setDoor(false);
-  if (pvMesh) { busG.remove(pvMesh); pvMesh = null; }
+  if (pvMesh) { busG.remove(pvMesh); if (!leftVehs.some(L => L.pv === pvMesh) && pvMesh !== mesh) poolModel(pvMesh); pvMesh = null; }
   for (const o of busKids.concat(decals)) o.visible = v.k === 'bus'; // the bus's dents and cracks go with it
-  if (v.make) { pvMesh = mesh || v.make(); pvMesh.traverse(o => { if (o.isMesh) o.castShadow = o.material !== clearMat && !(o.material && o.material.map); }); busG.add(pvMesh); }
+  if (v.make) { pvMesh = mesh || newModel(v); pvMesh.traverse(o => { if (o.isMesh) o.castShadow = o.material !== clearMat && !(o.material && o.material.map); }); busG.add(pvMesh); }
   VP = v; setLights(lightMode); if (bus.susp) bus.susp.y = null; // the new body starts resting on its springs
   $('stopbox').style.display = v.k === 'bus' ? '' : 'none'; $('bDoor').style.display = v.k === 'bus' ? '' : 'none';
   document.querySelectorAll('#vehs button').forEach(b => b.classList.toggle('on', b.dataset.k === v.k));
@@ -5309,7 +5346,7 @@ function footTakeOver(c) { const f = FOOT; f.busy = null; f.sitW = 0;
   setVehicle(c.k, true, mesh); [bus.dmg, bus.broken] = dmg; drawDamage();
   busG.position.set(bus.x, 0, bus.z); busG.rotation.set(0, bus.h, 0); busG.updateMatrixWorld(true); }
 function cloneVis(o, skip, ownMat) { if (skip.has(o) || !o.visible || o.isLight) return null; const ud = o.userData; o.userData = {}; const c = o.clone(false); o.userData = ud; // not its live links (wheels, rider): a still copy
-  if (ownMat && c.material) c.material = Array.isArray(c.material) ? c.material.map(m => m.clone()) : c.material.clone(); // its own paint, whatever happens to the original's
+  if (ownMat && c.material) { c.material = Array.isArray(c.material) ? c.material.map(m => m.clone()) : c.material.clone(); for (const m of Array.isArray(c.material) ? c.material : [c.material]) m.userData.own = true; } // its own paint, whatever happens to the original's
   for (const ch of o.children) { const cc = cloneVis(ch, skip, ownMat); if (cc) c.add(cc); } return c; }
 function modelOf(o) { if (!o) return null; const was = o.visible; o.visible = true; const c = cloneVis(o, new Set(), true); o.visible = was; c.position.set(0, 0, 0); c.rotation.set(0, 0, 0); return c; } // a parked or passing vehicle's own model, to drive
 function leaveVehicle() { // your vehicle stays where you left it: drawn, solid, and traffic waits behind it
@@ -5318,8 +5355,9 @@ function leaveVehicle() { // your vehicle stays where you left it: drawn, solid,
   const L = { g, pv: pvMesh, x: bus.x, z: bus.z, h: bus.h, k: VP.k, len: VP.len, hw: VP.hw, dmg: [bus.dmg, bus.broken], obs: [], blk: null }, fx = Math.sin(bus.h), fz = Math.cos(bus.h), n = Math.max(1, Math.round(VP.len / (VP.hw * 2)));
   for (let i = 0; i < n; i++) { const a = n === 1 ? 0 : (i / (n - 1) - .5) * (VP.len - VP.hw * 2); const o = { x: bus.x + fx * a, z: bus.z + fz * a, r: VP.hw + .05, kind: 'C', on: true }; L.obs.push(o); dynObs.push(o); }
   L.blk = { x: bus.x, z: bus.z, h: bus.h, len: VP.len, hw: VP.hw, speed: 0, queued: false, quiet: true, on: true }; blockers.push(L.blk);
-  leftVehs.push(L); while (leftVehs.length > 3) removeLeft(leftVehs[0]); return L; }
-function removeLeft(L) { root.remove(L.g); for (const o of L.obs) dynObs.splice(dynObs.indexOf(o), 1); blockers.splice(blockers.indexOf(L.blk), 1); leftVehs.splice(leftVehs.indexOf(L), 1); }
+  leftVehs.push(L); while (leftVehs.length > 3) removeLeft(leftVehs[0], true); return L; }
+function removeLeft(L, drop) { root.remove(L.g); if (drop) poolModel(L.pv); // cleared for good (too many, or far behind): its model goes back to the pool or is freed
+  for (const o of L.obs) dynObs.splice(dynObs.indexOf(o), 1); blockers.splice(blockers.indexOf(L.blk), 1); leftVehs.splice(leftVehs.indexOf(L), 1); }
 function footExit() { if (VP.foot || switching) return; if (bus.auto) toggleAuto(); if (Math.abs(bus.v) > .6) { FOOT.exitReq = true; return; } doExit(); }
 function doExit() { FOOT.exitReq = false;
   if (elevAt(bus.x, bus.z, Math.sin(bus.h), Math.cos(bus.h), true) > .6 || bus.sunk) return false; // not out onto a flyover deck or into water
@@ -5333,7 +5371,15 @@ function doExit() { FOOT.exitReq = false;
   bus.x = ix; bus.z = iz; bus.v = 0; setVehicle('foot', true);
   f.h = sp.sd ? Math.atan2(sp.x - ix, sp.z - iz) : h; f.y = elevAt(sp.x, sp.z) + (L.k === 'bus' || L.k === 'lorry' ? .9 : 0);
   f.sitW = L.k === 'scooter' ? .6 : 1; f.anim = { t: 0, d: L.k === 'scooter' ? .4 : .6, ax: ix, az: iz, bx: sp.x, bz: sp.z, ay: f.y, sw: f.sitW }; return true; }
-function footMode(on) { const st = $('stam'); if (st) st.hidden = !on; document.body.classList.toggle('onfoot', on); if (!on) { FOOT.anim = null; FOOT.busy = null; FOOT.sitW = 0; if (document.pointerLockElement) document.exitPointerLock(); }
+// built and compiled while the loading screen is up, so the first time you get out or switch vehicle doesn't stall: one model of each
+// vehicle goes into the pool, and the person on foot; every material they use gets its shader compiled now
+function warmUp() { try {
+  const g = new THREE.Group(); for (const v of VEHS) if (v.make && v.k !== VP.k) g.add(newModel(v));
+  const rig = footRig(), rigWas = rig.parent, rigVis = rig.visible; g.add(rig); rig.visible = true; g.position.copy(busG.position); root.add(g);
+  renderer.compile(scene, camera);
+  root.remove(g); rig.visible = rigVis; if (rigWas) rigWas.add(rig); else g.remove(rig); for (const m of g.children.slice()) { g.remove(m); poolModel(m); }
+} catch (e) { console.warn('warm-up', e); } }
+function footMode(on) { camBlendStart(.7); const st = $('stam'); if (st) st.hidden = !on; document.body.classList.toggle('onfoot', on); if (!on) { FOOT.anim = null; FOOT.busy = null; FOOT.sitW = 0; if (document.pointerLockElement) document.exitPointerLock(); }
   else { FOOT.y = elevAt(bus.x, bus.z); FOOT.air = false; FOOT.vy = 0; FOOT.sp = 0; FOOT.h = bus.h; FOOT.yaw = bus.h; } if (engG) engG.gain.value = 0; }
 function footKey() { if (VP.foot) { if (FOOT.busy) footCancel(); else if (!FOOT.anim) footTryEnter(); } else footExit(); }
 function updateFoot(dt) { const f = FOOT;
@@ -5374,7 +5420,7 @@ function updateFootFx(dt) { // every frame, in a vehicle or out: the stop-then-g
     const nx = p.x + Math.sin(p.h) * 1.3 * dt, nz = p.z + Math.cos(p.h) * 1.3 * dt; if (!inBuilding(nx, nz)) { p.x = nx; p.z = nz; }
     p.g.position.set(p.x, elevAt(p.x, p.z) + Math.abs(Math.sin(p.t * 7)) * .03, p.z); p.g.rotation.y = p.h;
     if (p.t > 30 || (p.t > 4 && farFromView(p.x, p.z))) { root.remove(p.g); footFx.splice(i, 1); } }
-  if ((FOOT.fxT -= dt) < 0) { FOOT.fxT = 1; for (const L of leftVehs.slice()) if (Math.hypot(L.x - bus.x, L.z - bus.z) > 420 && farFromView(L.x, L.z)) removeLeft(L); } }
+  if ((FOOT.fxT -= dt) < 0) { FOOT.fxT = 1; for (const L of leftVehs.slice()) if (Math.hypot(L.x - bus.x, L.z - bus.z) > 420 && farFromView(L.x, L.z)) removeLeft(L, true); } }
 function footCam(dt) { const f = FOOT; f.mIdle += dt; f.blend = Math.min(1, f.blend + dt * 1.4);
   if (f.mIdle > 1.8 && f.sp > .9 && !f.anim && !f.busy) { const d = wrapA(f.h - f.yaw); if (Math.abs(d) < 1.9) f.yaw += d * Math.min(1, dt * .8); } // the camera drifts round behind you as you walk
   const want = 3.5 + f.run * .9 + (f.far ? 2.6 : 0) + (f.busy || f.anim ? .8 : 0), tx = bus.x, tz = bus.z, ty = f.y + 1.55 - f.sitW * .35;
@@ -5405,7 +5451,13 @@ const look = { yaw: 0, pitch: 0, drag: false, idle: 0, t: 0, px: 0, py: 0 };
 renderer.domElement.addEventListener('pointerdown', e => { if (camMode !== 1 && camMode !== 2) return; look.drag = true; look.px = e.clientX; look.py = e.clientY; renderer.domElement.setPointerCapture(e.pointerId); });
 renderer.domElement.addEventListener('pointermove', e => { if (!look.drag) return; look.yaw = clamp(look.yaw - (e.clientX - look.px) * .005, -2.4, 2.4); look.pitch = clamp(look.pitch - (e.clientY - look.py) * .004, -.7, .6); look.px = e.clientX; look.py = e.clientY; look.idle = 0; });
 for (const ev of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(ev, () => { look.drag = false; look.idle = 0; });
+// camera changes glide: the new view takes over from wherever the camera was, over about half a second
+const CB = { t: 0, dur: .6, p: new THREE.Vector3(), q: new THREE.Quaternion() };
+function camBlendStart(dur = .6) { if (!REGION || camMode === 6) return; CB.p.copy(camera.position); CB.q.copy(camera.quaternion); CB.t = 1; CB.dur = dur; }
+function camBlendApply(dt) { if (CB.t <= 0) return; if (camMode === 6) { CB.t = 0; return; } CB.t = Math.max(0, CB.t - Math.min(dt, .05) / CB.dur); const e = CB.t * CB.t * (3 - 2 * CB.t);
+  camera.position.lerp(CB.p, e); camera.quaternion.slerp(CB.q, e); }
 function setCam(i) {
+  if (i !== camMode) camBlendStart();
   look.yaw = look.pitch = 0;
   camMode = i; controls.enabled = i === 6;
   [...$('cams').children].forEach((b, k) => b.classList.toggle('on', k === i));
@@ -5417,7 +5469,7 @@ function setCam(i) {
 }
 let camSnap = false; // after a change of area: the camera starts where it was, no swoop in
 function updateCamera(dt) {
-  if (camSnap) { camSnap = false; busG.updateMatrixWorld(true); dt = 10; camPos.copy(camera.position); }
+  if (camSnap) { camSnap = false; CB.t = 0; busG.updateMatrixWorld(true); dt = 10; camPos.copy(camera.position); }
   const shake = bus.shake > 0 ? (bus.shake -= dt, (Math.random() - .5) * .04) : 0;
   const bp = worldV(bus.x, 0, bus.z);
   if (VP.foot && camMode <= 3) footCam(dt);
@@ -5491,6 +5543,7 @@ const PERF = { lvl: 0, t: 0, frames: [], slowT: 0, fastT: 0, lockT: 0, lastDown:
   traffic: [1, .75, .6, .5, .45, .38], walk: [1, .8, .6, .5, .45, .4], near: [1, .8, .65, .55, .5, .45], shadowEvery: [1, 1, 2, 3, 4, 6] };
 function perfFrame(ms) { // called every frame with the real time since the last one
   if (document.hidden || gamePaused() || switching) { PERF.frames.length = 0; return; }
+  if (gfx) return; // a fixed graphics setting: no automatic changes
   const F = PERF.frames; F.push(ms); if (F.length > 90) F.shift(); if ((PERF.t += ms) < 500 || F.length < 20) return; PERF.t = 0;
   const med = F.slice().sort((a, b) => a - b)[F.length >> 1]; // the median ignores a single stall (a tab switch, a garbage collection)
   const now = performance.now(); PERF.lockT -= .5;
@@ -5498,6 +5551,16 @@ function perfFrame(ms) { // called every frame with the real time since the last
   if (PERF.slowT >= 2.5 && PERF.lvl < 5) { if (now - PERF.lastUp < 12000) PERF.lockT = 90; setPerf(PERF.lvl + 1); PERF.slowT = 0; PERF.lastDown = now; F.length = 0; }
   else if (PERF.fastT >= 8 && PERF.lvl > 0 && PERF.lockT <= 0) { setPerf(PERF.lvl - 1); PERF.fastT = 0; PERF.lastUp = now; F.length = 0; } // a step back up that soon turns slow again holds off trying for a while
 }
+// graphics setting: Auto lets the game lower and raise quality by itself; High, Medium and Low hold one level
+const GFX = ['Auto', 'High', 'Medium', 'Low'], GFXLVL = [null, 0, 2, 4]; let gfx = 0; try { gfx = Math.max(0, GFX.indexOf(localStorage.getItem('citylife-gfx') || 'Auto')); } catch (e) {}
+function setGfx(i) { gfx = i; try { localStorage.setItem('citylife-gfx', GFX[i]); } catch (e) {} const b = $('bGfx'); if (b) b.textContent = 'Graphics: ' + GFX[i]; if (GFXLVL[i] !== null) setPerf(GFXLVL[i]); PERF.frames.length = 0; PERF.slowT = PERF.fastT = 0; }
+// performance readout: frame rate, frame time, how long the game's own work and the drawing take each frame, memory, draw calls and triangles
+const PM = { on: false, n: 0, ms: 0, worst: 0, js: 0, gpu: 0, t: 0, calls: 0, tris: 0 };
+function perfReadout(frameMs, jsMs, drawMs) { if (!PM.on) return; PM.n++; PM.ms += frameMs; PM.worst = Math.max(PM.worst, frameMs); PM.js += jsMs; PM.gpu += drawMs; PM.calls = renderer.info.render.calls; PM.tris = renderer.info.render.triangles;
+  if ((PM.t += frameMs) < 500) return; const n = PM.n || 1, mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : 'n/a', el = $('perfbox');
+  if (el) el.textContent = `${Math.round(1000 / (PM.ms / n))} FPS · ${(PM.ms / n).toFixed(1)} ms (worst ${PM.worst.toFixed(0)})\nGame logic ${(PM.js / n).toFixed(1)} ms · drawing ${(PM.gpu / n).toFixed(1)} ms\nMemory ${mem} · ${PM.calls} draw calls · ${(PM.tris / 1e6).toFixed(2)}M triangles\nQuality ${GFX[gfx]}${gfx ? '' : ' (level ' + PERF.lvl + ')'} · traffic ${vehicles.filter(v => !v.away).length} · people ${peds.filter(p => p.mode !== 'hide' && !p.gone).length}`;
+  PM.n = PM.ms = PM.js = PM.gpu = PM.t = PM.worst = 0; }
+function togglePerf() { PM.on = !PM.on; const el = $('perfbox'); if (el) el.hidden = !PM.on; $('bPerf')?.classList.toggle('on', PM.on); }
 function setPerf(l) { const was = PERF.lvl; PERF.lvl = l = clamp(l, 0, 5); if (l === was) return;
   bloom.enabled = l < 3;
   const pr = l >= 5 ? Math.min(PERF.base, 1) * .7 : l >= 4 ? Math.min(PERF.base, 1) * .85 : PERF.base; if (Math.abs(renderer.getPixelRatio() - pr) > .01) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); sizeRT(); }
@@ -5882,6 +5945,7 @@ addEventListener('keydown', e => {
   if (VP.foot && ['KeyV', 'KeyE', 'KeyP', 'KeyR', 'KeyH', 'KeyJ'].includes(e.code)) return; // nothing to drive on foot
   if (VP.foot && e.code === 'KeyC') { if (camMode <= 3 && !FOOT.far) FOOT.far = true; else if (camMode <= 3) { FOOT.far = false; setCam(4); } else if (camMode === 4) setCam(5); else setCam(0); return; } // near, further back, drone, top view
   if (e.code === 'KeyC') setCam((camMode + 1) % CAMS.length);
+  if (e.code === 'Backquote' && !e.repeat) togglePerf();
   if (/^Digit[1-7]$/.test(e.code)) setCam(+e.code.slice(5) - 1);
   if (e.code === 'KeyE') setDoor(!bus.doorOpen);
   if (e.code === 'KeyP') toggleAuto();
@@ -5915,6 +5979,7 @@ $('bAuto').onclick = () => { audio(); if (!VP.foot) toggleAuto(); };
 $('bReset').onclick = () => { audio(); if (!VP.foot) repairBus(); };
 $('bFresh').onclick = () => { const b = $('bFresh'); if (b.dataset.arm) { startOver(); return; } b.dataset.arm = 1; b.textContent = 'Tap again: clear your saved place, damage and fares'; b.classList.add('on'); setTimeout(() => { delete b.dataset.arm; b.textContent = 'Start over'; b.classList.remove('on'); }, 3500); }; // two taps, so a slip doesn't wipe your progress
 $('bLights').onclick = () => setLights((lightMode + 1) % 3);
+$('bGfx').onclick = () => setGfx((gfx + 1) % GFX.length); $('bPerf').onclick = togglePerf;
 $('bTaxi').onclick = () => { if (!VP.foot) setTaxi(!taxi.on); }; $('tf').onclick = () => { audio(); footKey(); }; $('txY').onclick = taxiAccept; $('txN').onclick = taxiReject;
 $('bDoor').onclick = () => { audio(); setDoor(!bus.doorOpen); };
 $('bTime').onclick = jumpClock; $('bRate').onclick = cycleRate;
@@ -5983,7 +6048,8 @@ async function start(saved) {
     { // send every scenery piece to the GPU once, so the JavaScript copies of its vertices can be freed; afterwards only nearby tiles are drawn
       const fc = []; for (const t of tiles.values()) t.detail.visible = t.mid.visible = true; root.traverse(o => { if (o.userData.tile && o.frustumCulled) { o.frustumCulled = false; fc.push(o); } });
       renderer.render(scene, camera); fc.forEach(o => o.frustumCulled = true); }
-    setLoad('Building the streets around the bus…', .97); await frame(); updateTiles(0, true); for (const t of tileQ.slice()) if (t.d < 230) while (!stepTile(t, Infinity)); updateTiles(0, true);
+    setLoad('Building the streets around the bus…', .97); await frame(); updateTiles(0, true); for (const t of tileQ.slice()) if (t.d < 150) while (!stepTile(t, Infinity)); updateTiles(0, true); // the rest stream in while you play
+    setLoad('Getting everything ready…', .99); await frame(); warmUp(); setGfx(gfx);
     setLoad('Ready', 1); setTimeout(() => { const l = $('load'); l.classList.add('gone'); setTimeout(() => l.remove(), 450); }, 250); // fade the loading screen out
     loop();
   } catch (err) { console.error(err); $('loadmsg').textContent = 'Could not start: ' + err.message; }
@@ -5994,7 +6060,8 @@ function loop() {
   requestAnimationFrame(loop);
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); perfFrame(now - last); last = now;
   if (gamePaused()) { if (engG) engG.gain.value = 0; if ((mmT += dt) > .1) { mmT = 0; drawBigMap(); if ($('menu').classList.contains('open')) pmInfoText(); } composer.render(0); return; } // paused: the world stands still until the menu or map is closed
-  windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(5); updateLife(dt); updateTrain(dt); updateRoadLife(dt); updateTaxi(dt); updateSignals(dt); updateSpecials(dt); if (VP.foot) updateFoot(dt); else updateBus(dt); updateFootFx(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt);
+  const jsT0 = performance.now(); renderer.info.reset();
+  windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(PERF.lvl >= 3 ? 3 : 5); updateLife(dt); updateTrain(dt); updateRoadLife(dt); updateTaxi(dt); updateSignals(dt); updateSpecials(dt); if (VP.foot) updateFoot(dt); else updateBus(dt); updateFootFx(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt); camBlendApply(dt);
   if (eng && VP.foot) engG.gain.value = 0; else if (eng) { // a 5-speed gearbox: revs climb in each gear, drop on the upshift
     const sp = Math.abs(bus.v), TOP = [0, 3, 6.5, 11, 16.5, 99].map(t => t * VP.vmax / 25); let g = bus.gear || 1; if (sp > TOP[g] && g < 5) { g++; bus.shift = .35; } else if (g > 1 && sp < TOP[g - 1] * .8) g--; bus.gear = g; bus.shift = Math.max(0, (bus.shift || 0) - dt);
     const lo = TOP[g - 1], hi = Math.min(TOP[g], VP.vmax), rev = clamp((sp - lo) / (hi - lo || 1), 0, 1); const thr = keys.KeyW || touch.g || (bus.auto && bus.v > .3 && bus.acc > 0);
@@ -6003,6 +6070,6 @@ function loop() {
   updateNav(dt);
   if ((mmT += dt) > .1) { mmT = 0; drawMinimap(); drawBigMap(); }
   tsPass.enabled = tsPass.uniforms.amount.value > .01 && PERF.lvl < 4; perfShadows();
-  composer.render(dt);
+  const drT0 = performance.now(); composer.render(dt); const drT1 = performance.now(); perfReadout(now - (PM.last ?? now), drT0 - jsT0, drT1 - drT0); PM.last = now;
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
