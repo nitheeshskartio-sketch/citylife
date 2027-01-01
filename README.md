@@ -3,6 +3,10 @@
 A free-roam 3D drive through Thiruvananthapuram, built from real map data
 (© OpenStreetMap contributors, ODbL · Google Open Buildings, CC BY 4.0).
 
+North of Nedumangad the road carries on through Vithura and Kallar and up the
+ghat road to Ponmudi: real heights, 21 numbered hairpins, dense forest and hill mist
+that is thickest at dawn and in the evening, with passing showers.
+
 ## Run it
 
 ### Easiest: the single file (no server)
@@ -67,4 +71,4 @@ On a phone, use the on-screen pedals and steering.
 ## Credits
 
 Map data © OpenStreetMap contributors, under the ODbL; the area files in `regions/` are a derived database under the same licence.
-Building outlines from Google Open Buildings, CC BY 4.0. 3D engine: Three.js.
+Building outlines from Google Open Buildings, CC BY 4.0. Hill heights from the Terrain Tiles on AWS (Tilezen; SRTM and other public elevation data). 3D engine: Three.js.

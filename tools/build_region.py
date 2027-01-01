@@ -4,7 +4,7 @@ out = sys.argv[1]; CELLB = [float(v) for v in sys.argv[3].split(',')]; OUTER = [
 E = []
 for f in sys.argv[6:]: E += json.load(open(f))['elements']
 import os
-WATERF = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'work', 'osm', 'water.json')
+WATERF = os.environ.get('WATERF') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'work', 'osm', 'water.json')
 if os.path.exists(WATERF): E += json.load(open(WATERF))['elements']  # every river, lake, pond, canal, stream and drain of the district
 src = sys.argv[6]
 LAT0, LON0 = 8.4935, 76.949

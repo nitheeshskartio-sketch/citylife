@@ -1,0 +1,144 @@
+# New areas beyond the city map along a real road (first: up to Ponmudi). Finds the road on OpenStreetMap, lays square areas along it
+# north of the city map, cuts their data (OSM, Open Buildings) and gives each its ground heights (from work/dem/dem.json).
+# usage: python3 -I plan_extra.py ponmudi
+import json, math, sys, os, glob, heapq, csv, base64, array
+LAT0, LON0 = 8.4935, 76.949
+KX = 111320 * math.cos(math.radians(LAT0)); KZ = 110574
+P = lambda lat, lon: ((lon - LON0) * KX, -(lat - LAT0) * KZ)
+inv = lambda x, z: (LAT0 - z / KZ, LON0 + x / KX)
+CITY = json.load(open('work/areas/plan.json'))
+CORR = {'ponmudi': {'osm': 'work/osm_pon', 'route': [(8.6033, 77.0020), (8.7597, 77.1163)], 'extra_osm': ['work/osm/p32.json', 'work/osm/p33.json'], 'cell': 3000,
+                    'first': 75, 'names': ['Vithura', 'Tholicode', 'Ponmudi', 'Kallar', 'Chullimanoor', 'Aryanad', 'Peringamala', 'Palode', 'Nedumangad']}}
+C = CORR[sys.argv[1]]
+# ---- the road network (main roads preferred) and the route along it
+W8 = {'trunk': 1, 'primary': 1, 'secondary': 1.05, 'tertiary': 1.25, 'primary_link': 1, 'secondary_link': 1.1, 'tertiary_link': 1.3, 'unclassified': 1.8, 'residential': 2.6, 'service': 4, 'track': 6, 'living_street': 3}
+els, seen = [], set()
+for f in sorted(glob.glob(C['osm'] + '/q*.json')) + C['extra_osm']:
+    for e in json.load(open(f))['elements']:
+        k = (e['type'], e['id'])
+        if k not in seen: seen.add(k); els.append(e)
+adj, pos = {}, {}
+for e in els:
+    t = e.get('tags', {}); hw = t.get('highway')
+    if e['type'] != 'way' or hw not in W8 or 'geometry' not in e: continue
+    ids = e['nodes']; g = e['geometry']
+    for a, b, ga, gb in zip(ids, ids[1:], g, g[1:]):
+        if not ga or not gb: continue
+        pa, pb = P(ga['lat'], ga['lon']), P(gb['lat'], gb['lon']); pos[a] = pa; pos[b] = pb
+        w = math.dist(pa, pb) * W8[hw]; adj.setdefault(a, []).append((b, w)); adj.setdefault(b, []).append((a, w))
+def nearest(lat, lon):
+    p = P(lat, lon); return min(pos, key=lambda n: math.dist(pos[n], p))
+s, goal = nearest(*C['route'][0]), nearest(*C['route'][1])
+dist, prev, pq = {s: 0}, {}, [(0, s)]
+while pq:
+    d, u = heapq.heappop(pq)
+    if u == goal: break
+    if d > dist[u]: continue
+    for v, w in adj[u]:
+        if d + w < dist.get(v, 1e18): dist[v] = d + w; prev[v] = u; heapq.heappush(pq, (d + w, v))
+route = [goal]
+while route[-1] != s: route.append(prev[route[-1]])
+route = [pos[n] for n in reversed(route)]
+L = sum(math.dist(a, b) for a, b in zip(route, route[1:]))
+print('route', len(route), 'points', round(L / 1000, 1), 'km, ends', [round(v) for v in route[0]], [round(v) for v in route[-1]])
+# ---- square areas along the route, north of the city map (which ends at GZ0)
+GX0 = min(r['cell'][0] for r in CITY); GZ0 = min(r['cell'][1] for r in CITY)
+CS = C['cell']; want = set()
+dense = []
+for a, b in zip(route, route[1:]):
+    n = max(1, int(math.dist(a, b) // 50))
+    for k in range(n): dense.append((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n))
+for x, z in dense:
+    for dx, dz in ((0, 0), (700, 0), (-700, 0), (0, 700), (0, -700)):
+        X, Z = x + dx, z + dz
+        if Z < GZ0: want.add((int((X - GX0) // CS), int((GZ0 - Z) // CS)))
+cells = sorted(want, key=lambda c: (c[1], c[0]))
+M = 400
+regs = []
+for k, (i, j) in enumerate(cells):
+    x0 = GX0 + i * CS; x1 = x0 + CS; z1 = GZ0 - j * CS; z0 = z1 - CS
+    regs.append({'id': 'a%02d' % (C['first'] + k), 'cell': [round(x0, 1), round(z0, 1), round(x1, 1), round(z1, 1)]})
+# names: the best known place in each area (OSM place nodes), else the nearest one
+places = [(e['tags'].get('name:en') or e['tags']['name'], e['tags']['place'], *P(e['lat'], e['lon'])) for e in els if e['type'] == 'node' and e.get('tags', {}).get('place') in ('town', 'village', 'suburb', 'hamlet', 'locality') and e['tags'].get('name')]
+used = {}
+for r in regs:
+    x0, z0, x1, z1 = r['cell']; cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    inside = [p for p in places if x0 <= p[2] <= x1 and z0 <= p[3] <= z1]
+    fav = [p for p in inside if any(p[0].lower().startswith(f.lower()) for f in C['names'])]
+    pool = fav or [p for p in inside if p[1] in ('town', 'village')] or inside or places
+    p = min(pool, key=lambda p: math.hypot(p[2] - cx, p[3] - cz)); nm = p[0].split(';')[0].strip(); nm = nm[:1].upper() + nm[1:]
+    used[nm] = used.get(nm, 0) + 1; r['name'] = nm if used[nm] == 1 else '%s %d' % (nm, used[nm])
+ALL = CITY + regs
+def covered(x, z): return any(q['cell'][0] <= x <= q['cell'][2] and q['cell'][1] <= z <= q['cell'][3] for q in ALL)
+def outer(c):
+    x0, z0, x1, z1 = c; st = lambda a, b: [a + (b - a) * k / 20 for k in range(21)]
+    side = lambda pts: 0 if any(covered(x, z) for x, z in pts) else 1
+    return ''.join(str(v) for v in (side([(x0 - 5, z) for z in st(z0, z1)]), side([(x, z0 - 5) for x in st(x0, x1)]), side([(x1 + 5, z) for z in st(z0, z1)]), side([(x, z1 + 5) for x in st(x0, x1)])))
+for r in regs:
+    x0, z0, x1, z1 = r['cell']; r['box'] = [round(v, 1) for v in (x0 - M, z0 - M, x1 + M, z1 + M)]; r['outer'] = outer(r['cell'])
+    s_, w_ = inv(r['box'][0], r['box'][3]); n_, e_ = inv(r['box'][2], r['box'][1]); r['ll'] = [round(s_, 5), round(w_, 5), round(n_, 5), round(e_, 5)]
+# city areas whose edge now meets a new area lose their wall on that side
+fix = {q['id']: outer(q['cell']) for q in CITY if outer(q['cell']) != q['outer']}
+print('city areas opened:', fix)
+# ---- cut the data
+def bbox_of(e):
+    if e['type'] == 'node': x, z = P(e['lat'], e['lon']); return (x, z, x, z)
+    g = [P(p['lat'], p['lon']) for p in (e.get('geometry') or []) if p]
+    if not g: return None
+    return (min(q[0] for q in g), min(q[1] for q in g), max(q[0] for q in g), max(q[1] for q in g))
+B = [(bbox_of(e), e) for e in els if not any(f in C['extra_osm'] for f in [])]
+B = [(bb, e) for bb, e in B if bb]
+OB = []
+obf = 'work/osm/openbuildings_wide.csv'
+if os.path.exists(obf):
+    csv.field_size_limit(10 ** 8)
+    for row in csv.DictReader(open(obf)):
+        w = row['wkt']; i = w.find('(('); j = w.find(')', i)
+        if i < 0 or j < 0: continue
+        ring = [c for pt in w[i + 2:j].lstrip('(').split(',') for c in map(float, pt.strip(' ()').split())]
+        OB.append((P(float(row['lat']), float(row['lon'])), [round(c, 6) for c in ring]))
+print('open buildings', len(OB))
+DEM = json.load(open('work/dem/dem.json'))
+def dem(x, z):
+    gx = (x - DEM['x0']) / DEM['d']; gz = (z - DEM['z0']) / DEM['d']; nx, nz, H = DEM['nx'], DEM['nz'], DEM['h']
+    gx = min(max(gx, 0), nx - 1.001); gz = min(max(gz, 0), nz - 1.001); i, j = int(gx), int(gz); fx, fz = gx - i, gz - j
+    h = lambda a, b: H[b * nx + a]
+    return (h(i, j) * (1 - fx) + h(i + 1, j) * fx) * (1 - fz) + (h(i, j + 1) * (1 - fx) + h(i + 1, j + 1) * fx) * fz
+# heights are kept relative to the city edge where the road leaves it, and ease in over the first 2 km, so the join is level
+cross = min(dense, key=lambda q: abs(q[1] - GZ0)); BASE = dem(*cross)
+def hrel(x, z):
+    t = min(1, max(0, (GZ0 - z) / 2000)); t = t * t * (3 - 2 * t)
+    return max(-30, (dem(x, z) - BASE) * t)
+# the hairpin bends of the ghat road, numbered from the bottom as the road boards do (a turn of more than ~77 degrees within 40 m)
+def walk(i, d, step):
+    t = 0; j = i
+    while 0 <= j + step < len(route) and t < d: t += math.dist(route[j], route[j + step]); j += step
+    return j
+turns = []
+for i in range(len(route)):
+    a_, b_ = walk(i, 20, -1), walk(i, 20, 1)
+    if a_ == i or b_ == i: continue
+    h1 = math.atan2(route[i][0] - route[a_][0], route[i][1] - route[a_][1]); h2 = math.atan2(route[b_][0] - route[i][0], route[b_][1] - route[i][1])
+    t = abs((h2 - h1 + math.pi) % (2 * math.pi) - math.pi)
+    if t > 1.35 and hrel(*route[i]) > 150: turns.append((route[i], t))
+pins = []
+for q, t in turns:
+    if pins and math.dist(pins[-1][0], q) < 45:
+        if t > pins[-1][1]: pins[-1] = (q, t)
+    else: pins.append((q, t))
+PINS = [[round(q[0], 1), round(q[1], 1), k + 1, len(pins)] for k, (q, t) in enumerate(pins)]
+print('hairpins', len(PINS))
+os.makedirs('work/areas/raw', exist_ok=True)
+TD, EXT = 25, 1600  # height grid: 25 m, reaching 1.6 km past the area box (the land seen beyond it)
+for r in regs:
+    bx0, bz0, bx1, bz1 = r['box']
+    sub = [e for bb, e in B if bb[2] >= bx0 and bb[0] <= bx1 and bb[3] >= bz0 and bb[1] <= bz1]
+    json.dump({'elements': sub}, open('work/areas/raw/%s.json' % r['id'], 'w'), separators=(',', ':'))
+    json.dump([f for (x, z), f in OB if bx0 <= x <= bx1 and bz0 <= z <= bz1], open('work/areas/raw/%s_ob.json' % r['id'], 'w'), separators=(',', ':'))
+    tx0, tz0 = bx0 - EXT, bz0 - EXT; nx = int((bx1 - bx0 + 2 * EXT) // TD) + 1; nz = int((bz1 - bz0 + 2 * EXT) // TD) + 1
+    a = array.array('h', [int(round(hrel(tx0 + i * TD, tz0 + j * TD) * 10)) for j in range(nz) for i in range(nx)])
+    r['terr'] = {'x0': round(tx0, 1), 'z0': round(tz0, 1), 'd': TD, 'nx': nx, 'nz': nz, 'dm': base64.b64encode(a.tobytes()).decode(), 'base': round(BASE, 1)}
+    r['terr']['pins'] = [q for q in PINS if bx0 - 200 <= q[0] <= bx1 + 200 and bz0 - 200 <= q[1] <= bz1 + 200]
+    hs = [v / 10 for v in a]
+    print(r['id'], r['name'], 'outer', r['outer'], 'elements', len(sub), 'heights %d..%d m' % (min(hs), max(hs)))
+json.dump({'base': round(BASE, 1), 'route': [[round(x, 1), round(z, 1)] for x, z in route], 'regs': regs, 'cityOuter': fix}, open('work/areas/plan_%s.json' % sys.argv[1], 'w'))

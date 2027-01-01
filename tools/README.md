@@ -32,10 +32,10 @@ The game loads one area of the city at a time from `../regions/`. These scripts 
    ./run_all.sh
    ```
 
-4. **Copy them into the game.** This also writes `../regions/index.json`.
+4. **Copy them into the game.** This also writes `../regions/index.json`. `--city` is needed to copy the city areas: without it only the areas beyond the city are copied, so a rebuild in `work/areas` never overwrites the released city files by accident (they carry later touches, such as town names).
 
    ```bash
-   python3 -I make_index.py
+   python3 -I make_index.py --city
    ```
 
 5. **Rebuild the single file**, from the CityLife folder:
@@ -60,3 +60,15 @@ The data comes from © OpenStreetMap contributors, under the ODbL licence, and G
 ## City map for the big map
 
 After any area file changes, run `python3 tools/build_citymap.py` to rebuild `regions/city.json` (places and main roads of the whole city, used for search, teleport and directions). `build_single.py` packs it into the single file.
+
+## Hill areas beyond the city (Ponmudi)
+
+The areas a75–a89 follow the road from Nedumangad up to Ponmudi. They carry a height grid, so the game bends the ground, roads and everything on them over the real hills.
+
+1. `bash tools/ponmudi_fetch.sh`: OpenStreetMap data for the corridor, into `work/osm_pon/`.
+2. `python3 -I tools/dem_fetch.py`: elevation tiles (Terrain Tiles on AWS) into `work/dem/dem.json`, a 20 m height grid.
+3. `python3 -I tools/ob_filter.py S W N E --skip-city`: Google Open Buildings outside the city box, into `work/osm/openbuildings_wide.csv` (this file already covers Neyyar Dam, Amboori and Varkala too).
+4. `python3 -I tools/plan_extra.py ponmudi`: finds the road, lays 3 km areas along it, cuts the data for each, adds the height grid (relative to where the road leaves the city) and the numbered hairpin bends. Writes `work/areas/plan_ponmudi.json`.
+5. `run_region.py` for each new area, then `make_index.py` (it also opens the city's north edge onto the new areas) and `build_citymap.py`.
+
+A new hill road is a new entry in `CORR` in `plan_extra.py`, with its own fetch box and elevation box.
