@@ -184,7 +184,7 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 </head>
 <body>
 <div id="load"><div><h1 id="loadh">CityLife</h1><p>Drive anywhere in Thiruvananthapuram, on a miniature model of the real streets</p><div id="loadtrack"><div id="loadbar"></div></div><div id="loadmsg">Loading the map…</div></div></div>
-<script>try{const s=sessionStorage.getItem('triv-shot');if(s&&(location.hash.includes('trip=')||(window.name||'').startsWith('triv-trip:'))){const l=document.getElementById('load'),n=sessionStorage.getItem('triv-next');l.classList.add('trans');l.style.setProperty('--shot','url('+s+')');if(n)document.getElementById('loadh').textContent=n;const lp=l.querySelector('p');lp.textContent='Now entering';lp.parentNode.insertBefore(lp,document.getElementById('loadh'));const T=['Press F to get out and walk, and F again by a vehicle to get in','Hold Space for the handbrake','Press C to change the camera','Hold Shift to run when on foot','Brake before a bend: the nose dips and the car turns in','Go easy over the speed humps, or the wheels leave the road'];l.firstElementChild.insertAdjacentHTML('beforeend','<div class="ltip"></div>');l.querySelector('.ltip').textContent=T[Math.floor(Math.random()*T.length)];}}catch(e){}</script>
+<script>try{const s=sessionStorage.getItem('triv-shot');if(s&&(sessionStorage.getItem('triv-trip')||location.hash.includes('trip=')||(window.name||'').startsWith('triv-trip:'))){const l=document.getElementById('load'),n=sessionStorage.getItem('triv-next');l.classList.add('trans');l.style.setProperty('--shot','url('+s+')');if(n)document.getElementById('loadh').textContent=n;const lp=l.querySelector('p');lp.textContent='Now entering';lp.parentNode.insertBefore(lp,document.getElementById('loadh'));const T=['Press F to get out and walk, and F again by a vehicle to get in','Hold Space for the handbrake','Press C to change the camera','Hold Shift to run when on foot','Brake before a bend: the nose dips and the car turns in','Go easy over the speed humps, or the wheels leave the road'];l.firstElementChild.insertAdjacentHTML('beforeend','<div class="ltip"></div>');l.querySelector('.ltip').textContent=T[Math.floor(Math.random()*T.length)];}}catch(e){}</script>
 <div id="stage"></div>
 <div id="top">
   <button id="bMenu" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button><button id="bMap" aria-label="Map and directions">🗺</button>
@@ -199,7 +199,7 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
   <div id="pmBody">
     <section data-sec="veh"><h3>Vehicle</h3><p class="sub">Each keeps its own damage</p><div class="row" id="vehs"></div></section>
     <section data-sec="cam"><h3>Camera</h3><div class="row" id="cams"></div></section>
-    <section data-sec="drive"><h3>Driving</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bLights">Lights: on</button><button id="bReset">Reset &amp; repair</button><button id="bTaxi">Taxi service: off</button></div></section>
+    <section data-sec="drive"><h3>Driving</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bLights">Lights: on</button><button id="bReset">Reset &amp; repair</button><button id="bTaxi">Taxi service: off</button><button id="bFresh">Start over</button></div></section>
     <section data-sec="time"><h3>Time &amp; weather</h3><div id="clkp"></div><div class="row"><button id="bTime">Day</button><button id="bRate">1 min/s</button><button id="bWx">Clear</button><button id="bSeason">Season: ordinary</button></div></section>
     <section data-sec="view"><h3>Display</h3><div class="row"><button id="bTilt">Toy lens</button><button id="bLbl">Labels</button></div></section>
     <section data-sec="keys"><h3>Controls</h3>
@@ -235,6 +235,6 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 </div>
 <div id="nav" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
 <div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button><button id="tf" aria-label="Get in or out">⇆</button></div><div id="stam" hidden><i id="stamI"></i></div>
-<script type="module" src="game.js?v=20270101x"></script>
+<script type="module" src="game.js?v=20270101y"></script>
 </body>
 </html>

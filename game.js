@@ -311,16 +311,26 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101x'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101y'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
     return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).json(); }
   const r = await fetch('regions/' + id + '.json?v=' + BUILD, { cache: 'no-cache' }); if (!r.ok) throw new Error('map file regions/' + id + '.json: ' + r.status); return await r.json();
 }
-function readTrip() { // the trip state survives the reload in the window name (works in a sandboxed frame too) and in the address
-  try { if (typeof window.name === 'string' && window.name.startsWith('triv-trip:')) { const st = JSON.parse(window.name.slice(10)); window.name = ''; return st; } } catch (e) { window.name = ''; }
-  try { const m = location.hash.match(/trip=([^&]+)/); return m ? JSON.parse(decodeURIComponent(m[1])) : null; } catch (e) { return null; } }
+// the trip state is handed across the area change in the tab's session storage; the window name and, only if the browser refuses storage, the address are fallbacks
+const cleanURL = () => { try { if (location.hash.includes('trip=')) history.replaceState(null, '', location.pathname + location.search); } catch (e) {} };
+function readTrip() {
+  let st = null;
+  try { const j = sessionStorage.getItem('triv-trip'); if (j) { sessionStorage.removeItem('triv-trip'); st = JSON.parse(j); } } catch (e) {}
+  try { if (typeof window.name === 'string' && window.name.startsWith('triv-trip:')) { if (!st) st = JSON.parse(window.name.slice(10)); window.name = ''; } } catch (e) { window.name = ''; }
+  if (!st) try { const m = location.hash.match(/trip=([^&]+)/); if (m) st = JSON.parse(decodeURIComponent(m[1])); } catch (e) {}
+  cleanURL(); return st; }
+// progress kept between visits: where you were, your vehicle, its damage, fares, the clock and camera. Reopening the game carries on from there
+const SAVE_KEY = 'citylife-save';
+function readSave() { try { const j = localStorage.getItem(SAVE_KEY); const sv = j && JSON.parse(j); return sv && sv.x !== undefined ? sv : null; } catch (e) { return null; } }
+function writeSave() { if (!REGION || switching || !bus || bus.x === undefined) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(tripState(), { v: 0, t: Date.now() }))); } catch (e) {} }
+function startOver() { try { localStorage.removeItem(SAVE_KEY); sessionStorage.removeItem('triv-trip'); sessionStorage.removeItem('triv-shot'); } catch (e) {} switching = true; window.name = ''; try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} location.reload(); }
 function tripState(extra) { return Object.assign({ nav: nav && !nav.arrived ? [Math.round(nav.dest.x), Math.round(nav.dest.z), nav.dest.name] : undefined, dmg: bus.dmgBy ? Object.assign({}, bus.dmgBy, { [VP.k]: [bus.dmg, bus.broken] }) : undefined, r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, veh: VP.k, ssn: SEASON || undefined, taxi: taxiState(), clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
 const LOAD_TIPS = ['Press F to get out and walk, and F again by a vehicle to get in', 'Hold Space for the handbrake', 'Press C to change the camera', 'Hold Shift to run when on foot', 'Brake before a bend: the nose dips and the car turns in', 'Go easy over the speed humps, or the wheels leave the road'];
 function switchRegion(r, st) {
@@ -334,8 +344,10 @@ function switchRegion(r, st) {
   const ov = document.createElement('div'); ov.id = 'switch'; ov.className = 'trans'; if (shot) ov.style.setProperty('--shot', `url(${shot})`);
   ov.innerHTML = `<div><p class="lk">Now entering</p><h1>${esc(r.name || 'Next area')}</h1><div class="ltrack"><i></i></div><div class="lmsg">Loading the streets…</div><div class="ltip">${esc(LOAD_TIPS[Math.floor(Math.random() * LOAD_TIPS.length)])}</div></div>`;
   document.body.appendChild(ov); requestAnimationFrame(() => ov.classList.add('on'));
-  const js = JSON.stringify(st), h = '#trip=' + encodeURIComponent(js); try { window.name = 'triv-trip:' + js; } catch (e) {}
-  setTimeout(() => { try { history.replaceState(null, '', h); } catch (e) { try { location.hash = h; } catch (e2) {} } try { location.reload(); } catch (e) { location.href = location.href.split('#')[0] + h; } }, 80);
+  const js = JSON.stringify(st); let kept = false; try { sessionStorage.setItem('triv-trip', js); kept = sessionStorage.getItem('triv-trip') === js; } catch (e) {} try { window.name = 'triv-trip:' + js; } catch (e) {}
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign({}, st, { v: 0, t: Date.now() }))); } catch (e) {}
+  const h = kept ? '' : '#trip=' + encodeURIComponent(js); // the address carries it only when storage is refused
+  setTimeout(() => { try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { if (h) try { location.hash = h; } catch (e2) {} } try { location.reload(); } catch (e) { location.href = location.href.split('#')[0] + h; } }, 80);
 }
 function checkRegion(dt) { // drive out of this area's own ground and the next one is built around the bus
   regT += dt; if (regT < .4 || switching || !D.region) return; regT = 0; prefetchAhead();
@@ -5901,6 +5913,7 @@ function setLights(m) { lightMode = m; if (!headL || !VP) return; const hi = m =
 function toggleLabels() { showLabels = !showLabels; labels.forEach(l => l.visible = showLabels && camMode >= 4); $('bLbl').classList.toggle('on', showLabels); }
 $('bAuto').onclick = () => { audio(); if (!VP.foot) toggleAuto(); };
 $('bReset').onclick = () => { audio(); if (!VP.foot) repairBus(); };
+$('bFresh').onclick = () => { const b = $('bFresh'); if (b.dataset.arm) { startOver(); return; } b.dataset.arm = 1; b.textContent = 'Tap again: clear your saved place, damage and fares'; b.classList.add('on'); setTimeout(() => { delete b.dataset.arm; b.textContent = 'Start over'; b.classList.remove('on'); }, 3500); }; // two taps, so a slip doesn't wipe your progress
 $('bLights').onclick = () => setLights((lightMode + 1) % 3);
 $('bTaxi').onclick = () => { if (!VP.foot) setTaxi(!taxi.on); }; $('tf').onclick = () => { audio(); footKey(); }; $('txY').onclick = taxiAccept; $('txN').onclick = taxiReject;
 $('bDoor').onclick = () => { audio(); setDoor(!bus.doorOpen); };
@@ -5932,7 +5945,7 @@ async function start(saved) {
   renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); const m = $('loadmsg'); if (m) m.textContent = 'Could not start: the graphics card stopped (WebGL context lost). Reload the page.'; }, { once: true });
   try {
     setLoad('Loading the map of Thiruvananthapuram…', .05);
-    const trip = readTrip(); if (trip) saved = Object.assign({}, saved || {}, trip); SEASON = saved && saved.ssn ? 1 : 0;
+    const trip = readTrip(); if (trip) saved = Object.assign({}, saved || {}, trip); else if (!saved || saved.x === undefined) { const sv = readSave(); if (sv) saved = Object.assign({}, saved || {}, sv); } SEASON = saved && saved.ssn ? 1 : 0;
     REGIONS = window.TRIV_REGIONS ? TRIV_REGIONS.index : await (await fetch('regions/index.json?v=' + BUILD, { cache: 'no-cache' })).json();
     let rid = saved && REGIONS.some(r => r.id === saved.r) ? saved.r : null;
     if (saved && saved.x !== undefined) { const at = regionAt(saved.x, saved.z); if (at && at.id !== rid) rid = at.id; } // a trip saved with an older map: the area that really holds the spot
@@ -5965,6 +5978,7 @@ async function start(saved) {
     camera.position.copy(worldV(bus.x, 40, bus.z - 60)); camPos.copy(camera.position);
     setCam(saved?.cam ?? 0);
     window.claude?.hot?.snapshot?.(() => tripState());
+    setInterval(writeSave, 5000); addEventListener('pagehide', writeSave); document.addEventListener('visibilitychange', () => { if (document.hidden) writeSave(); }); // keep progress
     $('area').textContent = REGION.name; try { sessionStorage.removeItem('triv-shot'); } catch (e) {}
     { // send every scenery piece to the GPU once, so the JavaScript copies of its vertices can be freed; afterwards only nearby tiles are drawn
       const fc = []; for (const t of tiles.values()) t.detail.visible = t.mid.visible = true; root.traverse(o => { if (o.userData.tile && o.frustumCulled) { o.frustumCulled = false; fc.push(o); } });
