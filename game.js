@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20261231n'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101a'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1433,7 +1433,22 @@ function humpAhead(x, z, hx, hz, dist) { // distance to the nearest hump ahead w
   return best; }
 // ---------- names from OpenStreetMap: boards on public buildings, street and junction name boards ----------
 // the bicycle model shared by all traffic: rear axle (bx,bz), heading rh, steer angle sa; cx,cz,th is where the vehicle should be on its lane
+// how heavy a road user is (tonnes): a crash is shared by weight
+const massOf = o => ({ bus: 12, lorry: 10, tanker: 11, mini: 1.6, schoolvan: 1.8, van: 1.8, car: 1.2, auto: .45, scooter: .2, bicycle: .1, cow: .5 })[o.t] ?? (o.heavy ? 9 : 1.4);
+function dentOn(o, Q, cx, cz, hurt) { // a dent where it was hit
+  if (!o.mesh || (o.dents ||= []).length >= 4) return; const c = Math.cos(Q.h), s = Math.sin(Q.h), dx = cx - Q.x, dz = cz - Q.z, lx = dx * c - dz * s, lz = dx * s + dz * c, L = (o.len || 4.2) / 2, hw = o.hw || .9, sz = clamp(.35 + hurt * .05, .35, 1.1);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz * .75), dentMat);
+  if (Math.abs(lz) > L - .5) m.position.set(clamp(lx, -hw + .2, hw - .2), .65, Math.sign(lz) * (L + .03)), m.rotation.y = lz < 0 ? Math.PI : 0;
+  else m.position.set(Math.sign(lx || 1) * (hw + .03), .7, clamp(lz, -L + .3, L - .3)), m.rotation.y = Math.sign(lx || 1) * Math.PI / 2;
+  o.mesh.add(m); o.dents.push(m); }
 function driveBicycle(v, cx, cz, th, ahead, dt) {
+  if (v.kn) { // knocked by a crash: it slides and spins on its tyres until friction stops it, then the driver carries on
+    const k = v.kn, wb = v.wb || 2.5; k.t -= dt; const px = v.rx ?? cx, pz = v.rz ?? cz, nx = px + k.vx * dt, nz = pz + k.vz * dt;
+    if (inBuilding(nx, nz)) { k.vx = k.vz = 0; k.w *= .5; } else { v.rx = nx; v.rz = nz; }
+    v.rh = (v.rh ?? th) + k.w * dt; const f = Math.pow(.1, dt); k.vx *= f; k.vz *= f; k.w *= Math.pow(.08, dt);
+    v.bx = v.rx - Math.sin(v.rh) * wb / 2; v.bz = v.rz - Math.cos(v.rh) * wb / 2; v.sa = 0; v.vd = 0; v.speed = 0;
+    if (k.t <= 0 && Math.hypot(k.vx, k.vz) < .4 && Math.abs(k.w) < .2) v.kn = null; return; }
+  if (v.local && v.hitT > 0) { v.hitT -= dt; v.speed = 0; } // a shaken driver waits a moment
   const wb = v.wb, lock = v.t === 'bus' || v.heavy ? .6 : v.t === 'scooter' ? .75 : .65;
   if (v.bx === undefined || Math.hypot(cx - (v.rx ?? 1e9), cz - (v.rz ?? 1e9)) > 12) { v.rh = th; v.bx = cx - Math.sin(th) * wb / 2; v.bz = cz - Math.cos(th) * wb / 2; v.sa = 0; }
   const look = clamp(1.5 + v.speed * .55, 2, 9), hx0 = Math.sin(v.rh), hz0 = Math.cos(v.rh); let Tx, Tz;
@@ -2073,7 +2088,7 @@ function updateTraffic(dt) {
     driveBicycle(v, v.x, v.z, v.th, (ds) => lanePoint(v, v.s + ds), dt);
     let rx = v.rx, rz = v.rz;
     // never drive into anything: if the drawn pose now overlaps a vehicle it did not overlap before, undo this step and stop
-    if (rs && rs[0] !== undefined) for (const o of all) { if (o === v) continue; const Q = poseOf(o); if (Math.abs(Q.x - rx) > 15 || Math.abs(Q.z - rz) > 15) continue;
+    if (!v.kn && rs && rs[0] !== undefined) for (const o of all) { if (o === v) continue; const Q = poseOf(o); if (Math.abs(Q.x - rx) > 15 || Math.abs(Q.z - rz) > 15) continue;
       if (!hitR(v, o, .1)) continue; const now = [v.rx, v.rz, v.rh]; [v.rx, v.rz, v.rh] = rs; const before = hitR(v, o, .1), d0 = Math.hypot(Q.x - rs[0], Q.z - rs[1]); [v.rx, v.rz, v.rh] = now; if (before && Math.hypot(Q.x - v.rx, Q.z - v.rz) >= d0 - .01) continue; // already touching: only moving apart is allowed
       [v.rx, v.rz, v.rh, v.fx, v.fz, v.bx, v.bz] = rs; [v.s, v.link, v.dir, v.x, v.z, v.h] = save; v.speed = 0; rx = v.rx; rz = v.rz; break; }
     const shx = Math.sin(v.rh), shz = Math.cos(v.rh), ey0 = CROSS.length ? elevAt(rx, rz, shx, shz) : 0, ey = v.ey === undefined || Math.abs(ey0 - v.ey) > 2.5 ? ey0 : v.ey + (ey0 - v.ey) * Math.min(1, dt * 7); v.ey = ey; v.mesh.position.set(rx, ey, rz); // eased, so small steps where ramps overlap don't jolt v.mesh.rotation.y = v.rh;
@@ -3443,19 +3458,20 @@ const bus = { rating: 5, delivered: 0, hand: 0, yaw: 0, roll: 0, dmg: 0, broken:
 let busG, busWheels = [], doorPanel, headL, busGlass, busBeam = null;
 // the vehicles you can drive: size (for crashes, people and cameras), wheelbase (turning), top speed and pull
 const VEHS = [
-  { k: 'bus', name: 'KSRTC bus', ic: '🚌', len: 11.1, hw: 1.25, wb: 6.2, vmax: 30, acc: 3.6, cam: [6.5, -17, 2, 8] },
-  { k: 'car', name: 'Car', ic: '🚗', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.36, 1.24, -.4], make: () => playerCar({ W: 1.7, f: 1.95, r: -1.95, sill: .3, fl: .42, b0: .92, b1: .98, rf: 1.46, wb: 1.0, wt: .2, rt: -1.42, rb: -1.85, rby: .98, hf: .76, wr: .31, wz: 1.25, bz: -.18, cz: -1.2, col: 0xd9d9d9, seat: 0x3b3632, spoiler: true }) },
-  { k: 'suv', name: 'SUV / jeep', ic: '🚙', len: 4.5, hw: .95, wb: 2.75, vmax: 42, acc: 5.2, cam: [3.6, -9.5, 1.3, 6], eye: [-.38, 1.4, -.1], make: () => playerCar({ W: 1.82, f: 2.27, r: -2.28, sill: .42, fl: .56, b0: 1.1, b1: 1.14, rf: 1.68, wb: 1.42, wt: .75, rt: -2.05, rb: -2.2, rby: 1.12, hf: 1.0, wr: .38, wz: 1.45, bz: .1, cz: -1.25, col: 0x1f3a5f, seat: 0x2c2a28, rails: true }) },
-  { k: 'auto', name: 'Autorickshaw', ic: '🛺', len: 2.6, hw: .7, wb: 1.85, vmax: 19, acc: 3.4, cam: [2.8, -7, 1, 5], eye: [0, 1.72, .28], make: () => playerAuto() },
-  { k: 'scooter', name: 'Bike / scooter', ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.62, -.2], make: () => playerScooter() },
-  { k: 'lorry', name: 'Lorry', ic: '🚚', len: 7.7, hw: 1.2, wb: 4.6, vmax: 27, acc: 2.8, cam: [5.5, -15, 2, 8], eye: [-.55, 2.36, 2.6], make: () => playerLorry() }];
+  { k: 'bus', name: 'KSRTC bus', mass: 12, ic: '🚌', len: 11.1, hw: 1.25, wb: 6.2, vmax: 30, acc: 3.6, cam: [6.5, -17, 2, 8] },
+  { k: 'car', name: 'Car', mass: 1.1, ic: '🚗', len: 3.9, hw: .9, wb: 2.5, vmax: 45, acc: 6, cam: [3.2, -8.5, 1.1, 6], eye: [-.36, 1.24, -.4], make: () => playerCar({ W: 1.7, f: 1.95, r: -1.95, sill: .3, fl: .42, b0: .92, b1: .98, rf: 1.46, wb: 1.0, wt: .2, rt: -1.42, rb: -1.85, rby: .98, hf: .76, wr: .31, wz: 1.25, bz: -.18, cz: -1.2, col: 0xd9d9d9, seat: 0x3b3632, spoiler: true }) },
+  { k: 'suv', name: 'SUV / jeep', mass: 1.8, ic: '🚙', len: 4.5, hw: .95, wb: 2.75, vmax: 42, acc: 5.2, cam: [3.6, -9.5, 1.3, 6], eye: [-.38, 1.4, -.1], make: () => playerCar({ W: 1.82, f: 2.27, r: -2.28, sill: .42, fl: .56, b0: 1.1, b1: 1.14, rf: 1.68, wb: 1.42, wt: .75, rt: -2.05, rb: -2.2, rby: 1.12, hf: 1.0, wr: .38, wz: 1.45, bz: .1, cz: -1.25, col: 0x1f3a5f, seat: 0x2c2a28, rails: true }) },
+  { k: 'auto', name: 'Autorickshaw', mass: 0.45, ic: '🛺', len: 2.6, hw: .7, wb: 1.85, vmax: 19, acc: 3.4, cam: [2.8, -7, 1, 5], eye: [0, 1.72, .28], make: () => playerAuto() },
+  { k: 'scooter', name: 'Bike / scooter', mass: 0.2, ic: '🛵', len: 1.9, hw: .4, wb: 1.2, vmax: 36, acc: 6.2, cam: [2.4, -6, 1, 5], eye: [0, 1.62, -.2], make: () => playerScooter() },
+  { k: 'lorry', name: 'Lorry', mass: 10, ic: '🚚', len: 7.7, hw: 1.2, wb: 4.6, vmax: 27, acc: 2.8, cam: [5.5, -15, 2, 8], eye: [-.55, 2.36, 2.6], make: () => playerLorry() }];
 let VP = VEHS[0], pvMesh = null, busKids = null;
 function setVehicle(k) {
   const v = VEHS.find(q => q.k === k) || VEHS[0];
-  if (!busKids) busKids = busG.children.filter(o => o !== headL && o !== headL.target && o !== busBeam);
+  if (!busKids) busKids = busG.children.filter(o => o !== headL && o !== headL.target && o !== busBeam && !decals.includes(o));
+  const dm = bus.dmgBy ||= {}; dm[VP.k] = [bus.dmg, bus.broken]; [bus.dmg, bus.broken] = dm[v.k] || [0, false]; drawDamage(); // each vehicle keeps its own damage
   if (bus.doorOpen) setDoor(false);
   if (pvMesh) { busG.remove(pvMesh); pvMesh = null; }
-  for (const o of busKids) o.visible = v.k === 'bus';
+  for (const o of busKids.concat(decals)) o.visible = v.k === 'bus'; // the bus's dents and cracks go with it
   if (v.make) { pvMesh = v.make(); pvMesh.traverse(o => { if (o.isMesh) o.castShadow = o.material !== clearMat && !(o.material && o.material.map); }); busG.add(pvMesh); }
   VP = v; headL.position.set(0, v.k === 'scooter' ? 1.1 : 1, v.len / 2); headL.target.position.set(0, -1, v.len / 2 + 25);
   busBeam.position.z = v.len / 2 + 11.5 - 17; busBeam.scale.x = clamp(v.hw / 1.25, .45, 1);
@@ -3803,12 +3819,22 @@ function updateBus(dt) {
       else { for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, px = cx + Math.sin(a) * 1.6, pz = cz + Math.cos(a) * 1.6; if (!inBuilding(px, pz) && !(hit.k === 'w' && busHits(px, pz, nh))) { gx += Math.sin(a); gz += Math.cos(a); } } }
       let gl = Math.hypot(gx, gz); if (gl < 1e-3) { gx = -Math.sin(nh) * Math.sign(bus.v || 1); gz = -Math.cos(nh) * Math.sign(bus.v || 1); gl = 1; } gx /= gl; gz /= gl;
       let ovx = 0, ovz = 0; if (hit.k === 'v') { const o = hit.veh, ov = o.speed ?? o.v ?? 0, oh = hit.vh ?? o.h; ovx = Math.sin(oh) * ov; ovz = Math.cos(oh) * ov; }
-      const vx = Math.sin(nh) * bus.v - ovx, vz = Math.cos(nh) * bus.v - ovz, vn = vx * gx + vz * gz, impact = Math.max(0, -vn); // closing speed along the normal
+      const vx = Math.sin(nh) * bus.v - ovx, vz = Math.cos(nh) * bus.v - ovz, vn = vx * gx + vz * gz, impact0 = Math.max(0, -vn); let impact = impact0; // closing speed along the normal
       const kind = hit.k === 'o' ? hit.ok : hit.k, E = { H: .22, C: .3, M: .12, A: .08, b: .2, w: .3, v: .35, e: .1 }[kind] ?? .2, F = kind === 'M' || kind === 'A' ? .7 : .82; // bounce, and scrape friction
-      if (hit.k === 'v') { const o = hit.veh; o.hitT = 2.5 + Math.min(4, impact * .4); if (o.speed !== undefined) o.speed = Math.max(0, o.speed - impact * .6); }
       const min = kind === 'M' || kind === 'A' ? 2 : 1.2;
-      if (impact > min) { bus.shake = .2 + Math.min(.5, impact * .04) * (kind === 'M' ? .6 : 1); thud(); damage(impact, hit); }
-      const tx = (vx - vn * gx) * F, tz = (vz - vn * gz) * F, rx = tx + gx * impact * E + ovx, rz = tz + gz * impact * E + ovz; // the velocity after the hit
+      let rx, rz, dmgK = 1;
+      if (hit.k === 'v') { // two vehicles: the impulse is shared by weight, so a lorry shoves a car aside and a car bounces off a bus
+        const o = hit.veh, m1 = VP.mass, m2 = massOf(o), J = 1.25 * impact / (1 / m1 + 1 / m2), mu = m1 * m2 / (m1 + m2), tX = vx - vn * gx, tZ = vz - vn * gz, fr = .35;
+        rx = vx + ovx + gx * J / m1 - tX * fr * mu / m1; rz = vz + ovz + gz * J / m1 - tZ * fr * mu / m1;
+        const Q = poseOf(o), r2x = cx - Q.x, r2z = cz - Q.z, w = clamp(-(r2z * gx - r2x * gz) * J / m2 * .12 / Math.max(1, (o.len || 4) * .4), -2.5, 2.5);
+        const kx = ovx - gx * J / m2 + tX * fr * mu / m2, kz = ovz - gz * J / m2 + tZ * fr * mu / m2;
+        if (o.speed !== undefined) { o.speed = 0; if (impact > .5) o.kn = { vx: kx, vz: kz, w, t: .4 }; } else if (o.v !== undefined) o.v = Math.max(0, o.v - impact * m1 / (m1 + m2));
+        const fresh = !(o.crashT > performance.now() - 700); o.crashT = performance.now(); if (!fresh) { impact *= .25; } // one crash counts once, not on every touching frame
+        const hurt = impact * m1 / (m1 + m2) * 2; o.dmg = (o.dmg || 0) + hurt; o.hitT = Math.max(o.hitT || 0, o.dmg > 30 ? 45 : 3 + hurt * .5); // a badly damaged car stays where it is
+        if (hurt > 1.5 && fresh) dentOn(o, Q, cx, cz, hurt);
+        dmgK = clamp(2 * m2 / (m1 + m2), .15, 1.6); }
+      else { const tx = (vx - vn * gx) * F, tz = (vz - vn * gz) * F; rx = tx + gx * impact * E + ovx; rz = tz + gz * impact * E + ovz; } // the velocity after the hit
+      if (impact > min) { bus.shake = .2 + Math.min(.5, impact * .04 * Math.min(1.5, dmgK)) * (kind === 'M' ? .6 : 1); thud(); damage(impact * dmgK, hit); }
       const hx = Math.sin(bus.h), hz = Math.cos(bus.h); bus.v = rx * hx + rz * hz;
       const rxw = cx - nx, rzw = cz - nz; bus.spin = clamp((bus.spin || 0) + (rzw * gx - rxw * gz) * impact * .09 / Math.max(1.5, VP.len * .45), -1.6, 1.6); // an off-centre blow turns the vehicle
       if (impact < Math.hypot(vx, vz) * .75 && Math.abs(bus.v) > 1) { const want = Math.atan2(rx * Math.sign(bus.v), rz * Math.sign(bus.v)), d = wrapA(want - bus.h); bus.h += clamp(d, -.06, .06); } // a glancing hit: the vehicle swings along the wall
