@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101a'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101b'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -4259,7 +4259,7 @@ function drawNavOn(c, P, lw) { // the route and the destination pin, on the mini
 }
 // the big map: drag to move, wheel or pinch to zoom, tap a spot or a search result to go there
 const BM = { cx: 0, cz: 0, sc: 1, ptr: new Map(), moved: 0, t0: 0, pinch: 0 };
-function openMap() { const m = $('bigmap'); m.hidden = false; toggleMenu(false); BM.cx = bus.x; BM.cz = bus.z; BM.sc = Math.min(innerWidth, innerHeight) / 900; sizeBM(); drawBigMap(); $('mq').value = ''; listPlaces(''); }
+function openMap() { const m = $('bigmap'); m.hidden = false; for (const k in keys) keys[k] = false; toggleMenu(false); BM.cx = bus.x; BM.cz = bus.z; BM.sc = Math.min(innerWidth, innerHeight) / 900; sizeBM(); drawBigMap(); $('mq').value = ''; listPlaces(''); }
 function closeMap() { $('bigmap').hidden = true; $('mq').blur(); }
 function sizeBM() { const cv = $('bm'), r = devicePixelRatio || 1; cv.width = innerWidth * r; cv.height = innerHeight * r; }
 function drawBigMap() {
@@ -4305,7 +4305,15 @@ function initMapUI() {
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return; if (!$('bigmap').hidden) { if (e.code === 'Escape' || e.code === 'KeyG') { e.preventDefault(); closeMap(); } return; } // the big map is open: no driving
   if (e.code === 'KeyG' && !e.repeat) { openMap(); return; }
-  if (e.code === 'Escape' || e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleMenu(); return; } audio(); keys[e.code] = true;
+  if (e.code === 'Escape' || e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleMenu(); return; }
+  if ($('menu').classList.contains('open')) { // the menu is open: the keys move through it, nothing drives
+    const inList = document.activeElement?.parentElement?.id === 'pmList' || !$('pmBody').contains(document.activeElement);
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); if (inList) { pmSelect(pmSel - 1); pmItems()[pmSel].focus(); } }
+    else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); if (inList) { pmSelect(pmSel + 1); pmItems()[pmSel].focus(); } }
+    else if ((e.code === 'Enter' || e.code === 'ArrowRight') && inList) { e.preventDefault(); pmSelect(pmSel, true); }
+    else if ((e.code === 'ArrowLeft' || e.code === 'Backspace') && !inList) { e.preventDefault(); pmItems()[pmSel].focus(); }
+    return; }
+  audio(); keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyC') setCam((camMode + 1) % CAMS.length);
@@ -4332,7 +4340,17 @@ $('bReset').onclick = () => { audio(); repairBus(); };
 $('bDoor').onclick = () => { audio(); setDoor(!bus.doorOpen); };
 $('bTime').onclick = jumpClock; $('bRate').onclick = cycleRate;
 $('bWx').onclick = () => setWeather((wxIdx + 1) % 3);
-function toggleMenu(open) { const m = $('menu'), o = open ?? !m.classList.contains('open'); m.classList.toggle('open', o); $('bMenu').setAttribute('aria-expanded', o); $('bMenu').textContent = o ? '✕' : '☰'; }
+// the pause menu: a list of sections on the left, the chosen one's options on the right; the game stands still while it is open
+let pmSel = 0;
+const pmItems = () => [...$('pmList').children];
+function pmSelect(i, open) { const it = pmItems(); pmSel = (i + it.length) % it.length; it.forEach((b, k) => b.classList.toggle('sel', k === pmSel)); const sec = it[pmSel].dataset.sec;
+  if (sec) document.querySelectorAll('#pmBody section').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
+  if (open) { const go = it[pmSel].dataset.go; if (go === 'resume') toggleMenu(false); else if (go === 'map') openMap(); else { const b = document.querySelector('#pmBody section.on button'); b?.focus(); } } }
+function pmInfoText() { $('pmInfo').textContent = [REGION.name || '', $('clk').textContent + ' ' + $('clkd').textContent, VP.name, 'Damage ' + Math.round(bus.dmg) + '%'].filter(Boolean).join('  ·  '); }
+function toggleMenu(open) { const m = $('menu'), o = open ?? !m.classList.contains('open'); if (o === m.classList.contains('open')) return; m.classList.toggle('open', o); $('bMenu').setAttribute('aria-expanded', o); $('bMenu').textContent = o ? '✕' : '☰';
+  if (o) { for (const k in keys) keys[k] = false; touch.l = touch.r = touch.g = touch.b = 0; pmSelect(0); if (!document.querySelector('#pmBody section.on')) document.querySelector('#pmBody section').classList.add('on'); pmInfoText(); pmItems()[0].focus({ preventScroll: true }); } }
+pmItems().forEach((b, i) => { b.onmouseenter = () => pmSelect(i); b.onclick = () => { audio(); pmSelect(i, true); }; });
+const gamePaused = () => $('menu').classList.contains('open') || !$('bigmap').hidden;
 $('bMenu').onclick = () => toggleMenu(); $('stage').addEventListener('pointerdown', () => toggleMenu(false));
 $('bTilt').onclick = toggleTilt; $('bLbl').onclick = toggleLabels;
 VEHS.forEach(v => { const b = document.createElement('button'); b.textContent = v.ic + ' ' + v.name; b.dataset.k = v.k; b.onclick = () => { audio(); setVehicle(v.k); }; $('vehs').appendChild(b); });
@@ -4392,6 +4410,7 @@ let last = performance.now(), mmT = 0;
 function loop() {
   requestAnimationFrame(loop);
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (gamePaused()) { if (engG) engG.gain.value = 0; if ((mmT += dt) > .1) { mmT = 0; drawBigMap(); if ($('menu').classList.contains('open')) pmInfoText(); } composer.render(0); return; } // paused: the world stands still until the menu or map is closed
   windU.value += dt; updateClock(dt); updateTiles(dt); pumpTiles(5); updateLife(dt); updateTrain(dt); updateSignals(dt); updateSpecials(dt); updateBus(dt); updateTraffic(dt); updateLocals(dt); updateZoo(dt, performance.now() / 1000); updateAirport(dt); updateFest(dt); updateCrossers(dt); checkRegion(dt); if (templeLamps) { const hh = hourNow() % 24; templeLamps.visible = hh > 18.2 || hh < 5.8; } updateSigns(dt); updatePeds(dt); updateCamera(dt);
   if (eng) { // a 5-speed gearbox: revs climb in each gear, drop on the upshift
     const sp = Math.abs(bus.v), TOP = [0, 3, 6.5, 11, 16.5, 99].map(t => t * VP.vmax / 25); let g = bus.gear || 1; if (sp > TOP[g] && g < 5) { g++; bus.shift = .35; } else if (g > 1 && sp < TOP[g - 1] * .8) g--; bus.gear = g; bus.shift = Math.max(0, (bus.shift || 0) - dt);

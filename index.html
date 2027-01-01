@@ -78,7 +78,60 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 #navA{font-size:34px;line-height:1;color:#fff;background:#1a73e8;border-radius:10px;padding:6px 10px;min-width:40px;text-align:center}
 #navD{font-size:20px}#navT{font-size:14px}#navR{opacity:.75;font-size:11px}
 @media(max-width:720px){#nav{top:136px;left:10px;right:10px;transform:none}#navA{font-size:26px}#navD{font-size:16px}#navT{font-size:12px}}
-@media(prefers-reduced-motion:reduce){#toast,#loadbar{transition:none}}
+
+/* ---- game HUD ---- */
+.hudtx{font-family:system-ui,sans-serif;font-weight:900;text-shadow:0 0 2px #000,0 2px 3px rgba(0,0,0,.9),1px 1px 0 #000,-1px -1px 0 #000}
+#top{gap:8px}#bMenu,#bMap{width:42px;height:42px;padding:0;border-radius:50%;background:rgba(0,0,0,.55);border:2px solid rgba(255,255,255,.55);font-size:18px}
+#clock,#area{background:none;backdrop-filter:none;padding:0}
+#clock{position:fixed;top:10px;right:16px;flex-direction:column;align-items:flex-end;gap:0}
+#clock b{font-size:34px;letter-spacing:.02em;color:#ffffff;font-weight:900;text-shadow:0 0 2px #000,0 2px 4px #000,2px 2px 0 #000,-1px -1px 0 #000}
+#clock span{font-size:14px;opacity:1;color:#f5b800;font-weight:800;text-transform:uppercase;letter-spacing:.12em;text-shadow:1px 1px 0 #000,0 0 3px #000}
+#area{position:fixed;top:72px;right:16px;font-size:15px;font-weight:800;color:#fff;text-transform:uppercase;letter-spacing:.1em;text-shadow:1px 1px 0 #000,0 0 4px #000}
+#mapbox{top:auto;right:auto;left:16px;bottom:16px;width:176px;padding:0;background:none;backdrop-filter:none;opacity:1}
+#mini{width:176px;height:176px;border-radius:50%;border:4px solid #f4f1e8;box-shadow:0 0 0 2px rgba(0,0,0,.6),0 4px 14px rgba(0,0,0,.5)}
+#mapbox small{position:absolute;left:190px;bottom:0;width:220px;text-align:left;font-size:9px;opacity:.75;text-shadow:1px 1px 0 #000}
+#mapbox::after{content:"N";position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:20px;height:20px;border-radius:50%;background:#111;color:#fff;font:900 12px/20px system-ui;text-align:center;border:2px solid #f4f1e8}
+#dash{left:auto;right:16px;bottom:16px;flex-direction:column;align-items:flex-end;gap:4px}
+#spd,#stats{background:none;backdrop-filter:none;padding:0}
+#spd{text-align:right}#spd b{font-size:56px;color:#fff;font-weight:900;font-style:italic;text-shadow:0 0 2px #000,0 3px 5px #000,2px 2px 0 #000}
+#spd span{font-size:14px;font-weight:900;font-style:italic;color:#f5b800;text-transform:uppercase;text-shadow:1px 1px 0 #000}
+#stats{width:170px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;text-shadow:1px 1px 0 #000}#stats b{font-size:12px;color:#fff}
+#dmgtrack{height:9px;border-radius:2px;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.6);transform:skewX(-14deg)}
+#dmgbar{background:linear-gradient(90deg,#ffcf3a,#e2332b)}
+#touch button{bottom:230px}
+@media(max-width:720px){#mapbox{width:120px}#mini{width:120px;height:120px}#mapbox small{display:none}#clock b{font-size:24px}#area{top:56px;font-size:12px}#spd b{font-size:40px}#stats{display:block;width:120px}}
+/* ---- pause menu ---- */
+#menu{position:fixed;inset:0;display:none;z-index:15;background:linear-gradient(90deg,rgba(3,8,10,.92) 0%,rgba(3,8,10,.78) 45%,rgba(3,8,10,.45) 100%);backdrop-filter:blur(3px) saturate(.6);padding:0;max-height:none;width:auto;border-radius:0;overflow:hidden;
+  grid-template-columns:minmax(230px,34%) 1fr;grid-template-rows:auto 1fr auto;font-family:system-ui,sans-serif}
+#menu.open{display:grid;animation:pmIn .18s ease-out}
+@keyframes pmIn{from{opacity:0}to{opacity:1}}
+#pmHead{grid-column:1/3;display:flex;justify-content:space-between;align-items:flex-end;padding:26px 44px 10px}
+#pmTitle{font-size:44px;font-weight:900;font-style:italic;letter-spacing:.02em;color:#fff;line-height:.9;text-shadow:3px 3px 0 #c8102e}
+#pmTitle span{display:block;font-size:17px;font-style:normal;font-weight:700;color:#f5b800;letter-spacing:.04em;margin-top:8px;text-shadow:none}
+#pmPaused{font-size:46px;font-weight:900;font-style:italic;color:#f5b800;letter-spacing:.06em;line-height:1;text-shadow:3px 3px 0 #000}
+#pmList{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:18px 0 0 44px;overflow:auto}
+#pmList button{background:none;border:0;border-radius:0;min-height:0;padding:5px 26px 5px 14px;font-size:27px;font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:.03em;color:rgba(255,255,255,.78);position:relative;text-shadow:2px 2px 0 rgba(0,0,0,.8);transition:color .1s,transform .1s}
+#pmList button::before{content:"";position:absolute;inset:2px -6px 2px -4px;background:#f5b800;transform:skewX(-16deg) scaleX(0);transform-origin:left;transition:transform .12s;z-index:-1;box-shadow:4px 4px 0 #c8102e}
+#pmList button.sel{color:#111;text-shadow:none;transform:translateX(8px)}#pmList button.sel::before{transform:skewX(-16deg) scaleX(1)}
+#pmList button:focus-visible{outline:none}
+#pmBody{padding:22px 44px 0 20px;overflow:auto;position:relative}
+#pmBody section{display:none;max-width:720px;animation:pmSec .18s ease-out}#pmBody section.on{display:block}
+@keyframes pmSec{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+#pmBody h3{margin:0 0 4px;font-size:15px;font-weight:900;letter-spacing:.24em;text-transform:uppercase;color:#f5b800;opacity:1;border-bottom:2px solid rgba(245,184,0,.5);padding-bottom:6px}
+#pmBody .sub{margin:0 0 12px;font-size:13px;opacity:.7}
+#pmBody .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:12px}
+#pmBody .row button{text-align:left;min-height:52px;padding:10px 14px;font-size:15px;font-weight:800;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.12);border-radius:3px;clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+#pmBody .row button:hover{background:rgba(245,184,0,.18);border-color:rgba(245,184,0,.7)}
+#pmBody .row button.on{background:#f5b800;color:#111;border-color:#f5b800}
+#pmBody #clkp{font-size:14px;margin-top:10px;opacity:.85}
+#help{font-size:15px;margin-top:12px}#help p{margin:8px 0}#help kbd,#pmFoot kbd{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);border-radius:3px;font:800 12px/22px system-ui;min-width:24px;padding:0 6px;display:inline-block;text-align:center;margin-right:4px}
+#pmFoot{grid-column:1/3;display:flex;justify-content:space-between;gap:20px;padding:12px 44px 18px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:rgba(255,255,255,.75);border-top:1px solid rgba(255,255,255,.12)}
+@media(max-width:720px){#menu{grid-template-columns:1fr;grid-template-rows:auto auto 1fr auto}#pmHead{grid-column:1;padding:16px 18px 4px}#pmTitle{font-size:28px}#pmTitle span{font-size:13px}#pmPaused{font-size:24px}
+  #pmList{flex-direction:row;flex-wrap:wrap;padding:8px 14px;gap:0}#pmList button{font-size:16px;padding:4px 14px 4px 8px}#pmBody{padding:10px 18px}#pmFoot{grid-column:1;padding:8px 18px;font-size:11px}#pmFoot .hint{display:none}#pmBody .row{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}}
+body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast){visibility:hidden}
+/* ---- big map ---- */
+#bmTop{background:rgba(3,8,10,.86);border-radius:4px;border-left:4px solid #f5b800}#bmTop .row button{border-radius:3px}
+@media(prefers-reduced-motion:reduce){#toast,#loadbar{transition:none}#menu.open,#pmBody section,#pmList button,#pmList button::before{animation:none;transition:none}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -89,23 +142,30 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
   <button id="bMenu" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button><button id="bMap" aria-label="Map and directions">🗺</button>
   <div id="clock" class="panel"><b id="clk">07:30 AM</b><span id="clkd">Monday</span></div><div id="area" class="panel"></div>
 </div>
-<div id="menu" class="panel" role="dialog" aria-label="Menu">
-  <h2>കിഴക്കേകോട്ട → പാളയം</h2><div class="sub">East Fort to Palayam · MG Road</div>
-  <h3>Go to</h3><div class="row" id="goto"></div>
-  <h3>Vehicle</h3><div class="row" id="vehs"></div>
-  <h3>Camera</h3><div class="row" id="cams"></div>
-  <h3>Drive</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bReset">Reset bus</button></div>
-  <h3>Time &amp; weather</h3><div id="clkp"></div><div class="row"><button id="bTime">Day</button><button id="bRate">1 min/s</button><button id="bWx">Clear</button></div>
-  <h3>View</h3><div class="row"><button id="bTilt">Toy lens</button><button id="bLbl">Labels</button></div>
-  <h3>Keys</h3>
-  <div id="help">
-    <p><kbd>W</kbd><kbd>S</kbd> drive / brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake</p>
-    <p><kbd>H</kbd> horn · <kbd>E</kbd> doors · <kbd>P</kbd> autopilot · <kbd>R</kbd> repair &amp; reset</p>
-    <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> labels · <kbd>T</kbd> toy lens · <kbd>M</kbd> sound</p>
-    <p><kbd>N</kbd> skip ahead in time · <kbd>B</kbd> clock speed · <kbd>K</kbd> weather</p>
-    <p><kbd>V</kbd> change vehicle · <kbd>G</kbd> map &amp; directions · <kbd>Esc</kbd> or <kbd>Tab</kbd> open / close this menu</p>
-    <p>In driver view, drag to look around. Stop near a shelter and open the doors to pick people up. Crashes damage the bus.</p>
+<div id="menu" role="dialog" aria-label="Pause menu">
+  <div id="pmHead"><div id="pmTitle">TRIVANDRUM<span>തിരുവനന്തപുരം</span></div><div id="pmPaused">PAUSED</div></div>
+  <nav id="pmList" aria-label="Sections">
+    <button data-go="resume">Resume</button><button data-go="map">Map</button><button data-sec="goto">Go to</button><button data-sec="veh">Vehicle</button><button data-sec="cam">Camera</button>
+    <button data-sec="drive">Driving</button><button data-sec="time">Time &amp; weather</button><button data-sec="view">Display</button><button data-sec="keys">Controls</button>
+  </nav>
+  <div id="pmBody">
+    <section data-sec="goto"><h3>Go to</h3><p class="sub">Jump to a part of the city</p><div class="row" id="goto"></div></section>
+    <section data-sec="veh"><h3>Vehicle</h3><p class="sub">Each keeps its own damage</p><div class="row" id="vehs"></div></section>
+    <section data-sec="cam"><h3>Camera</h3><div class="row" id="cams"></div></section>
+    <section data-sec="drive"><h3>Driving</h3><div class="row"><button id="bAuto">Autopilot</button><button id="bDoor">Doors</button><button id="bReset">Reset &amp; repair</button></div></section>
+    <section data-sec="time"><h3>Time &amp; weather</h3><div id="clkp"></div><div class="row"><button id="bTime">Day</button><button id="bRate">1 min/s</button><button id="bWx">Clear</button></div></section>
+    <section data-sec="view"><h3>Display</h3><div class="row"><button id="bTilt">Toy lens</button><button id="bLbl">Labels</button></div></section>
+    <section data-sec="keys"><h3>Controls</h3>
+      <div id="help">
+        <p><kbd>W</kbd><kbd>S</kbd> drive / brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake</p>
+        <p><kbd>H</kbd> horn · <kbd>E</kbd> doors · <kbd>P</kbd> autopilot · <kbd>R</kbd> repair &amp; reset</p>
+        <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> labels · <kbd>T</kbd> toy lens · <kbd>M</kbd> sound</p>
+        <p><kbd>N</kbd> skip ahead in time · <kbd>B</kbd> clock speed · <kbd>K</kbd> weather</p>
+        <p><kbd>V</kbd> change vehicle · <kbd>G</kbd> map &amp; directions · <kbd>Esc</kbd> pause</p>
+        <p>In driver view, drag to look around.</p>
+      </div></section>
   </div>
+  <div id="pmFoot"><span id="pmInfo"></span><span class="hint"><kbd>↑</kbd><kbd>↓</kbd> select <kbd>Enter</kbd> open <kbd>Esc</kbd> resume</span></div>
 </div>
 <div id="mapbox" class="panel"><canvas id="mini" width="396" height="396"></canvas><small>© OpenStreetMap contributors · Google Open Buildings (CC BY 4.0)</small></div>
 <div id="dash">
@@ -119,6 +179,6 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
   <div id="bmTop" class="panel"><input id="mq" type="search" placeholder="Search a place, road, shop…" autocomplete="off" aria-label="Search places in this area"><div id="mres"></div><div id="bmInfo"></div>
     <div class="row"><button id="bmGo">Start</button><button id="bmClr">Clear route</button><button id="bmX">Close</button></div><small>Tap the map to drop a pin · drag to move · pinch or scroll to zoom</small></div></div>
 <div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button></div>
-<script type="module" src="game.js?v=20270101a"></script>
+<script type="module" src="game.js?v=20270101b"></script>
 </body>
 </html>
