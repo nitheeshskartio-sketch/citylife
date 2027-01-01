@@ -39,7 +39,7 @@ pick branch `main` and folder `/ (root)`, and save. After a minute or two the ga
 | W / ↑ | Accelerate |
 | S / ↓ | Brake, then reverse |
 | A D / ← → | Steer |
-| Space | Hand brake |
+| Space | Hand brake (turn with it to slide the back out) |
 | H | Horn |
 | E | Open / close the door |
 | R | Repair and put the bus back on the nearest road |
@@ -48,9 +48,10 @@ pick branch `main` and folder `/ (root)`, and save. After a minute or two the ga
 | N | Move the clock forward |
 | K | Weather (clear, cloudy, monsoon) |
 | L | Place labels |
-| M | Sound on / off |
-| G | Map and directions: search a place or tap the map, then follow the blue route and turn arrows |
-| Esc / Tab | Menu (go to any place in the city) |
+| U | Sound on / off |
+| V | Change vehicle: bus, car, SUV, autorickshaw, bike, lorry |
+| M (or G) | Map of the whole city: search or tap a place, then Directions or Teleport |
+| Esc / Tab | Pause menu; closes the map |
 
 On a phone, use the on-screen pedals and steering.
 

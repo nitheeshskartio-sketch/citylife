@@ -222,7 +222,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101c'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101d'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -4210,6 +4210,14 @@ function roadGraph() {
   const node = q => { const k = key(q); let i = id.get(k); if (i === undefined) { i = X.length; id.set(k, i); X.push(q[0]); Z.push(q[1]); adj.push([]); } return i; };
   roadsP.forEach(r => { const f = r.cls === 3 ? 1.4 : r.cls === 2 ? 1.15 : 1; let a = node(r.p[0]); // lanes and service roads cost a little more, as a driver would choose
     for (let k = 1; k < r.p.length; k++) { const b = node(r.p[k]); if (a !== b) { const w = Math.hypot(X[b] - X[a], Z[b] - Z[a]) * f; adj[a].push(b, w); if (!r.ow) adj[b].push(a, w); } a = b; } });
+  { // the map data sometimes leaves a road's end a few metres short of the road it meets: join loose ends to the nearest road within 6 m
+    const owner = new Int32Array(X.length).fill(-1), grid = new Map(), gk = (x, z) => Math.floor(x / 6) * 100003 + Math.floor(z / 6);
+    roadsP.forEach((r, ri) => { for (const q of r.p) { const i = id.get(key(q)); if (owner[i] < 0) owner[i] = ri; } });
+    for (let i = 0; i < X.length; i++) { const k = gk(X[i], Z[i]); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
+    const deg = adj.map(() => 0); adj.forEach((a, i) => { for (let k = 0; k < a.length; k += 2) { deg[i]++; deg[a[k]]++; } });
+    roadsP.forEach((r, ri) => { for (const q of [r.p[0], r.p[r.p.length - 1]]) { const i = id.get(key(q)); if (deg[i] > 2) continue; let best = -1, bd = 6;
+      const gx = Math.floor(X[i] / 6), gz = Math.floor(Z[i] / 6); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of grid.get((gx + a) * 100003 + gz + b) || []) { if (j === i || owner[j] === ri) continue; const d = Math.hypot(X[j] - X[i], Z[j] - Z[i]); if (d < bd) { bd = d; best = j; } }
+      if (best >= 0) { adj[i].push(best, bd + 1); adj[best].push(i, bd + 1); } } }); }
   return RG = { X, Z, adj, key, id };
 }
 function roadSegsNear(x, z, maxD, n) { // the n nearest roads (one point on each), nearest first
@@ -4219,11 +4227,27 @@ function roadSegsNear(x, z, maxD, n) { // the n nearest roads (one point on each
     if (d < maxD && (!per.has(ri) || d < per.get(ri).d)) { const L = Math.sqrt(L2); per.set(ri, { ri, k, d, px, pz, tx: dx / L, tz: dz / L }); } } });
   return [...per.values()].sort((a, b) => a.d - b.d).slice(0, n);
 }
+function startSeg() { const c = roadSegsNear(bus.x, bus.z, 80, 4); return c.find(q => roadsP[q.ri].cls < 3 && q.d < 20) || c[0]; }
 function findRoute(dx, dz) { // the nearest road to the destination may be cut off at the area's edge: try the next ones
-  const S = roadSegsNear(bus.x, bus.z, 80, 1)[0]; if (!S) return null;
+  const S = startSeg(); if (!S) return null;
   for (const E of roadSegsNear(dx, dz, 400, 8)) { const r = routeTo(S, E); if (r) return r; }
   return null;
 }
+function routeToward(dx, dz) { // as far as the roads of this area go towards a place beyond it: the reachable point that leaves the least way to go
+  const S = startSeg(); if (!S) return null;
+  const G = roadGraph(), N = G.X.length, nid = q => G.id.get(G.key(q)), rs = roadsP[S.ri], sa = nid(rs.p[S.k]), sb = nid(rs.p[S.k + 1]);
+  const fwd = S.tx * Math.sin(bus.h) + S.tz * Math.cos(bus.h) >= 0, dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N), heap = [];
+  const push = (i, d, p) => { if (d >= dist[i]) return; dist[i] = d; prev[i] = p; heap.push([d, i]); let c = heap.length - 1; while (c) { const q = (c - 1) >> 1; if (heap[q][0] <= heap[c][0]) break; [heap[q], heap[c]] = [heap[c], heap[q]]; c = q; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const a = 2 * c + 1, b = a + 1; let m = c; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+  if (sb !== undefined) push(sb, Math.hypot(G.X[sb] - S.px, G.Z[sb] - S.pz) + (fwd ? 0 : 60), -2);
+  if (sa !== undefined && !rs.ow) push(sa, Math.hypot(G.X[sa] - S.px, G.Z[sa] - S.pz) + (fwd ? 60 : 0), -2);
+  let best = -1, bs = Infinity;
+  while (heap.length) { const [d, i] = pop(); if (done[i]) continue; done[i] = 1; const sc = d * .25 + Math.hypot(G.X[i] - dx, G.Z[i] - dz); if (sc < bs) { bs = sc; best = i; }
+    const a = G.adj[i]; for (let k = 0; k < a.length; k += 2) push(a[k], d + a[k + 1], i); }
+  if (best < 0) return null;
+  const chain = []; for (let i = best; i >= 0; i = prev[i]) chain.push([G.X[i], G.Z[i]]); chain.reverse();
+  const pts = [[S.px, S.pz]]; for (const q of chain) if (Math.hypot(q[0] - pts[pts.length - 1][0], q[1] - pts[pts.length - 1][1]) > .3) pts.push(q);
+  return pts.length > 1 ? pts : null; }
 function routeTo(S, E) {
   const G = roadGraph(), N = G.X.length, nid = q => G.id.get(G.key(q));
   const rs = roadsP[S.ri], re = roadsP[E.ri], sa = nid(rs.p[S.k]), sb = nid(rs.p[S.k + 1]), ea = nid(re.p[E.k]), eb = nid(re.p[E.k + 1]);
@@ -4265,9 +4289,10 @@ function navTarget(x, z) { // a destination beyond this area: the point where th
   const dx = x - bus.x, dz = z - bus.z; let t = 1; for (const [p, q, lo, hi] of [[bus.x, dx, a + m, c - m], [bus.z, dz, b + m, d - m]]) { if (q > 0) t = Math.min(t, (hi - p) / q); else if (q < 0) t = Math.min(t, (lo - p) / q); }
   t = Math.max(0, t); return [bus.x + dx * t, bus.z + dz * t]; }
 function navTo(x, z, name) {
-  const via = navTarget(x, z), pts = via ? findRoute(via[0], via[1]) : findRoute(x, z); if (!pts) { $('bmInfo').textContent = 'No road route to there from here'; return false; }
+  let via = navTarget(x, z), pts = via ? routeToward(x, z) : findRoute(x, z); if (!pts && !via) { pts = routeToward(x, z); via = !!pts; } // no way to it on this area's roads: get as close as they go
+  if (!pts) { $('bmInfo').textContent = 'No road route to there from here'; return false; }
   const cum = cumul(pts), end = pts[pts.length - 1], extra = via ? Math.hypot(x - end[0], z - end[1]) * 1.3 : 0;
-  nav = { dest: { x, z, name: name || 'Dropped pin' }, pts, cum, len: cum[cum.length - 1], man: maneuvers(pts, cum), idx: 0, off: 0, arrived: 0, via: !!via, extra };
+  nav = { dest: { x, z, name: name || 'Dropped pin' }, pts, cum, len: cum[cum.length - 1], man: maneuvers(pts, cum), idx: 0, off: 0, arrived: 0, via: !!via, extra, t0: performance.now() };
   if (via) nav.man[nav.man.length - 1] = { ...nav.man[nav.man.length - 1], type: 'straight' };
   drawNavLine(); $('bmInfo').textContent = `${nav.dest.name} · ${fmtDist(nav.len + nav.extra)} · ${Math.max(1, Math.round((nav.len + nav.extra) / 7 / 60))} min`; $('nav').hidden = false; updateNav(0, true); return true;
 }
@@ -4291,7 +4316,9 @@ function updateNav(dt, force) {
   nav.idx = bi; nav.off = bd > 30 ? nav.off + .25 : 0;
   if (nav.off > 2) { const d = nav.dest; if (!navTo(d.x, d.z, d.name)) clearNav(); return; } // a wrong turn: find a new way
   const left = nav.len - bs, m = nav.man.find(q => q.s > bs + 3) || nav.man[nav.man.length - 1], toM = Math.max(0, m.s - bs);
-  if (nav.via && left < 60) { const d = nav.dest; if (!navTo(d.x, d.z, d.name)) clearNav(); return; } // near the edge of the area: the way carries on from here
+  if (nav.via && left < 60 && !force && performance.now() - nav.t0 > 3000) { const d = nav.dest; if (!navTo(d.x, d.z, d.name)) clearNav(); return; } // near the edge of the area: the way carries on from here
+  if (nav.via && left < 18) { const far = Math.hypot(nav.dest.x - bus.x, nav.dest.z - bus.z), b = Math.atan2(nav.dest.x - bus.x, nav.dest.z - bus.z) - bus.h, a = Math.atan2(Math.sin(b), Math.cos(b)); // the roads here go no closer: point the way
+    $('navA').textContent = Math.abs(a) < .5 ? ARROW.straight : a > 0 ? ARROW.left : ARROW.right; $('navD').textContent = fmtDist(far); $('navT').textContent = 'Head towards ' + nav.dest.name; $('navR').textContent = ''; return; }
   if (left < 18) { if (!nav.arrived) nav.arrived = performance.now(); $('navA').textContent = '⚑'; $('navD').textContent = 'You have arrived'; $('navT').textContent = nav.dest.name; $('navR').textContent = '';
     if (performance.now() - nav.arrived > 8000) clearNav(); return; }
   $('navA').textContent = toM > 600 && m.type !== 'arrive' ? ARROW.straight : ARROW[m.type] || ARROW.straight;
@@ -4308,7 +4335,7 @@ function drawNavOn(c, P, lw) { // the route and the destination pin, on the mini
 }
 // the big map: drag to move, wheel or pinch to zoom, tap a spot or a search result to go there
 const BM = { cx: 0, cz: 0, sc: 1, ptr: new Map(), moved: 0, t0: 0, pinch: 0 };
-function openMap() { const m = $('bigmap'); m.hidden = false; BM.sel = null; $('bmGo').disabled = $('bmTp').disabled = true; for (const k in keys) keys[k] = false; toggleMenu(false); BM.cx = bus.x; BM.cz = bus.z; BM.sc = Math.min(innerWidth, innerHeight) / 900; sizeBM(); drawBigMap(); $('mq').value = ''; listPlaces(''); }
+function openMap() { const m = $('bigmap'); m.hidden = false; BM.sel = null; $('bmArea').textContent = REGION.name; $('mres').hidden = true; updateCard(); for (const k in keys) keys[k] = false; toggleMenu(false); BM.cx = bus.x; BM.cz = bus.z; BM.sc = Math.min(innerWidth, innerHeight) / 900; sizeBM(); drawBigMap(); $('mq').value = ''; }
 function closeMap() { $('bigmap').hidden = true; $('mq').blur(); }
 function sizeBM() { const cv = $('bm'), r = devicePixelRatio || 1; cv.width = innerWidth * r; cv.height = innerHeight * r; }
 function drawBigMap() {
@@ -4319,33 +4346,44 @@ function drawBigMap() {
       for (const rd of CITY.roads) { if (rd[0] !== cls) continue; for (let i = 1; i < rd.length; i += 2) { const x = (rd[i] - BM.cx) * BM.sc * r + W / 2, y = (rd[i + 1] - BM.cz) * BM.sc * r + H / 2; i === 1 ? c.moveTo(x, y) : c.lineTo(x, y); } } c.stroke(); } }
   c.setTransform(BM.sc / mapK * r, 0, 0, BM.sc / mapK * r, (x0 - BM.cx) * BM.sc * r + W / 2, (z0 - BM.cz) * BM.sc * r + H / 2); c.imageSmoothingEnabled = true; c.drawImage(mapImg, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
   drawNavOn(c, P, 6 * r);
-  c.font = `700 ${12 * r}px system-ui`; c.textAlign = 'center'; c.lineWidth = 3 * r; c.strokeStyle = 'rgba(0,0,0,.6)'; c.fillStyle = '#fff';
-  for (const q of navIdx) { const isPlace = q.k === 'Place' || q.k === 'Town' || q.k === 'Junction'; if (q.far && (q.k === 'Junction' ? BM.sc < .5 : q.k === 'Place' ? BM.sc < .12 : q.k !== 'Town' && BM.sc < .3)) continue; if (!isPlace && !q.ic && !(q.k === 'Landmark' && BM.sc > .5)) continue; if (q.ic && !isPlace && BM.sc < .25 && q.k !== 'Beach' && q.k !== 'Airport' && q.k !== 'Railway station') continue;
-    const [x, y] = P([q.x, q.z]); if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
-    if (q.ic) { c.save(); c.font = `${18 * r}px system-ui`; c.fillStyle = 'rgba(255,255,255,.92)'; c.beginPath(); c.arc(x, y - 10 * r, 13 * r, 0, 7); c.fill(); c.fillStyle = '#000'; c.fillText(q.ic, x, y - 4 * r); c.restore();
-      if (BM.sc > .35 || q.k === 'Beach') { c.strokeText(q.en, x, y + 16 * r); c.fillText(q.en, x, y + 16 * r); } }
-    else { c.strokeText(q.en, x, y); c.fillText(q.en, x, y); } }
+  c.textAlign = 'center'; c.textBaseline = 'middle'; const placed = [], free = (x0, y0, x1, y1) => { for (const q of placed) if (x0 < q[2] && x1 > q[0] && y0 < q[3] && y1 > q[1]) return false; placed.push([x0, y0, x1, y1]); return true; };
+  const TOP = { Town: 0, Beach: 1, Airport: 1, 'Railway station': 1, 'Bus station': 2, Place: 3, Junction: 6, Landmark: 5, Road: 9, Shop: 9 };
+  const cand = navIdx.filter(q => (TOP[q.k] ?? 4) < 9 && !(q.k === 'Junction' && BM.sc < .35)).map(q => ({ q, p: (TOP[q.k] ?? (q.ic ? 4 : 5)) + (q.far ? .5 : 0) })).sort((a, b) => a.p - b.p);
+  for (const { q } of cand) { const [x, y] = P([q.x, q.z]); if (x < -60 || y < -30 || x > W + 60 || y > H + 30) continue;
+    const town = q.k === 'Town', fs = (town ? 15 : q.k === 'Place' ? 12.5 : 11.5) * r, label = town ? q.en.toUpperCase() : q.en; c.font = `${town ? 900 : 700} ${fs}px system-ui`;
+    const tw = c.measureText(label).width, ic = q.ic ? 11 * r : 0, ly = ic ? y + ic + fs * .7 : y;
+    if (ic) { if (!free(x - ic, y - ic, x + ic, y + ic)) continue; c.fillStyle = 'rgba(8,14,16,.85)'; c.beginPath(); c.arc(x, y, ic, 0, 7); c.fill(); c.strokeStyle = '#f5b800'; c.lineWidth = 1.5 * r; c.stroke(); c.font = `${13 * r}px system-ui`; c.fillStyle = '#fff'; c.fillText(q.ic, x, y + r); c.font = `700 ${fs}px system-ui`; }
+    if (!free(x - tw / 2 - 3 * r, ly - fs * .6, x + tw / 2 + 3 * r, ly + fs * .6)) continue;
+    c.lineWidth = 3.5 * r; c.strokeStyle = 'rgba(0,0,0,.75)'; c.fillStyle = town ? '#f5b800' : '#fff'; c.strokeText(label, x, ly); c.fillText(label, x, ly); }
+  c.textBaseline = 'alphabetic';
   if (BM.sel && !(nav && nav.dest.x === BM.sel.x && nav.dest.z === BM.sel.z)) { const [x, y] = P([BM.sel.x, BM.sel.z]), l = 6 * r; c.save(); c.fillStyle = '#f5b800'; c.strokeStyle = '#111'; c.lineWidth = 2.5 * r; c.beginPath(); c.arc(x, y - l * 2.2, l * 1.4, Math.PI * .85, Math.PI * .15); c.lineTo(x, y); c.closePath(); c.fill(); c.stroke(); c.restore(); }
   const [bx, by] = P([bus.x, bus.z]); c.save(); c.translate(bx, by); c.rotate(-bus.h + Math.PI); c.fillStyle = '#c8102e'; c.strokeStyle = '#fff'; c.lineWidth = 3 * r; c.beginPath(); c.moveTo(0, -14 * r); c.lineTo(9 * r, 10 * r); c.lineTo(-9 * r, 10 * r); c.closePath(); c.fill(); c.stroke(); c.restore();
 }
-function bmPick(x, z, name) { BM.sel = { x, z, name }; const d = Math.hypot(x - bus.x, z - bus.z); $('bmInfo').textContent = `${name} · ${fmtDist(d)} away`; $('bmGo').disabled = $('bmTp').disabled = false; }
+function bmPick(x, z, name) { BM.sel = { x, z, name }; $('mres').hidden = true; $('mq').blur(); updateCard(); }
+function updateCard() { // the card at the bottom of the map: the chosen place (Directions, Teleport), or the current route (Clear route)
+  const card = $('bmCard'), sel = BM.sel; card.hidden = !sel && !nav; if (card.hidden) return;
+  const onRoute = nav && (!sel || (Math.abs(nav.dest.x - sel.x) < 1 && Math.abs(nav.dest.z - sel.z) < 1));
+  $('bmName').textContent = sel ? sel.name : nav.dest.name;
+  $('bmInfo').textContent = onRoute ? `Route · ${fmtDist(nav.len + nav.extra)} · ${Math.max(1, Math.round((nav.len + nav.extra) / 7 / 60))} min` : `${fmtDist(Math.hypot(sel.x - bus.x, sel.z - bus.z))} away`;
+  $('bmGo').hidden = $('bmTp').hidden = !sel || onRoute; $('bmClr').hidden = !nav; }
 function teleport(x, z) { // go straight there: in this area the vehicle is moved; elsewhere that area is built around the spot
   closeMap(); const r = regionAt(x, z); if (!r) return;
   if (r.id === REGION.id) { spawnAt(x, z); if (busHits(bus.x, bus.z, bus.h)) placeOnNearestRoad(); bus.v = 0; camSnap = true; return; }
   switchRegion(r, tripState({ r: r.id, x, z, v: 0, go: 1, nav: undefined })); }
 function listPlaces(q) {
-  const box = $('mres'); box.textContent = ''; q = q.trim().toLowerCase();
+  const box = $('mres'); box.textContent = ''; q = q.trim().toLowerCase(); box.hidden = !q; if (!q) return;
   const hits = (q ? navIdx.filter(p => p.en.toLowerCase().includes(q) || p.ml.includes(q) || p.k.toLowerCase().includes(q)) : navIdx.filter(p => p.ic || p.k === 'Town' || p.k === 'Place'))
-    .map(p => ({ p, d: Math.hypot(p.x - bus.x, p.z - bus.z), pre: q && p.en.toLowerCase().startsWith(q) ? 0 : 1 })).sort((a, b) => a.pre - b.pre || a.d - b.d).slice(0, 8);
-  for (const { p, d } of hits) { const b = document.createElement('button'); b.innerHTML = `<b></b> <span></span>`; b.firstChild.textContent = (p.ic ? p.ic + ' ' : '') + p.en + (p.ml ? ' · ' + p.ml : ''); b.lastChild.textContent = `${p.k} · ${fmtDist(d)}`;
+    .map(p => ({ p, d: Math.hypot(p.x - bus.x, p.z - bus.z), pre: q && p.en.toLowerCase().startsWith(q) ? 0 : 1 })).sort((a, b) => a.pre - b.pre || a.d - b.d).slice(0, 12);
+  for (const { p, d } of hits) { const b = document.createElement('button'); b.innerHTML = `<b></b><span></span>`; b.firstChild.textContent = (p.ic ? p.ic + ' ' : '') + p.en + (p.ml ? ' · ' + p.ml : ''); b.lastChild.textContent = `${p.k} · ${fmtDist(d)}`;
     b.onclick = () => { bmPick(p.x, p.z, p.en); BM.cx = (p.x + bus.x) / 2; BM.cz = (p.z + bus.z) / 2; BM.sc = clamp(Math.min(innerWidth, innerHeight) * .7 / Math.max(80, Math.hypot(p.x - bus.x, p.z - bus.z)), .02, 2); drawBigMap(); }; box.appendChild(b); }
 }
 function initMapUI() {
   const cv = $('bm');
   $('bMap').onclick = () => $('bigmap').hidden ? openMap() : closeMap(); $('mapbox').onclick = openMap;
-  $('bmX').onclick = closeMap; $('bmGo').onclick = () => { if (BM.sel && navTo(BM.sel.x, BM.sel.z, BM.sel.name)) closeMap(); }; $('bmTp').onclick = () => { if (BM.sel) teleport(BM.sel.x, BM.sel.z); }; $('bmClr').onclick = () => { clearNav(); drawBigMap(); }; $('navX').onclick = clearNav;
+  $('bmX').onclick = closeMap; $('bmGo').onclick = () => { if (BM.sel && navTo(BM.sel.x, BM.sel.z, BM.sel.name)) closeMap(); else updateCard(); }; $('bmTp').onclick = () => { if (BM.sel) teleport(BM.sel.x, BM.sel.z); }; $('bmClr').onclick = () => { clearNav(); updateCard(); drawBigMap(); }; $('navX').onclick = clearNav;
   $('mq').oninput = e => listPlaces(e.target.value); $('mq').onkeydown = e => { if (e.key === 'Escape') closeMap(); if (e.key === 'Enter') $('mres').firstChild?.click(); e.stopPropagation(); };
   addEventListener('resize', () => { if (!$('bigmap').hidden) { sizeBM(); drawBigMap(); } });
+  const zoom = k => { BM.sc = clamp(BM.sc * k, .02, 6); drawBigMap(); }; $('bmZin').onclick = () => zoom(1.6); $('bmZout').onclick = () => zoom(1 / 1.6); $('bmMe').onclick = () => { BM.cx = bus.x; BM.cz = bus.z; drawBigMap(); };
   cv.addEventListener('wheel', e => { e.preventDefault(); const k = Math.exp(-e.deltaY * .0015), wx = BM.cx + (e.clientX - innerWidth / 2) / BM.sc, wz = BM.cz + (e.clientY - innerHeight / 2) / BM.sc; BM.sc = clamp(BM.sc * k, .02, 6); BM.cx = wx - (e.clientX - innerWidth / 2) / BM.sc; BM.cz = wz - (e.clientY - innerHeight / 2) / BM.sc; drawBigMap(); }, { passive: false });
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); BM.ptr.set(e.pointerId, [e.clientX, e.clientY]); if (BM.ptr.size === 1) { BM.moved = 0; BM.t0 = performance.now(); } BM.pinch = 0; });
   cv.addEventListener('pointermove', e => { const o = BM.ptr.get(e.pointerId); if (!o) return; const nw = [e.clientX, e.clientY];
@@ -4360,8 +4398,8 @@ function initMapUI() {
 
 // ---------- input ----------
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return; if (!$('bigmap').hidden) { if (e.code === 'Escape' || e.code === 'KeyG') { e.preventDefault(); closeMap(); } return; } // the big map is open: no driving
-  if (e.code === 'KeyG' && !e.repeat) { openMap(); return; }
+  if (e.target.tagName === 'INPUT') return; if (!$('bigmap').hidden) { if (e.code === 'Escape' || e.code === 'KeyG' || e.code === 'KeyM') { e.preventDefault(); closeMap(); } return; } // the big map is open: no driving
+  if ((e.code === 'KeyG' || e.code === 'KeyM') && !e.repeat && !$('menu').classList.contains('open')) { openMap(); return; }
   if (e.code === 'Escape' || e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleMenu(); return; }
   if ($('menu').classList.contains('open')) { // the menu is open: the keys move through it, nothing drives
     const inList = document.activeElement?.parentElement?.id === 'pmList' || !$('pmBody').contains(document.activeElement);
@@ -4381,7 +4419,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyB') cycleRate();
   if (e.code === 'KeyT') toggleTilt();
   if (e.code === 'KeyL') toggleLabels();
-  if (e.code === 'KeyM') { muted = !muted; if (ac) muted ? ac.suspend() : ac.resume(); toast(muted ? 'Sound off' : 'Sound on'); }
+  if (e.code === 'KeyU') { muted = !muted; if (ac) muted ? ac.suspend() : ac.resume(); toast(muted ? 'Sound off' : 'Sound on'); }
   if (e.code === 'KeyR') repairBus();
   if (e.code === 'KeyV') setVehicle(VEHS[(VEHS.indexOf(VP) + 1) % VEHS.length].k);
   if (e.code === 'KeyK') setWeather((wxIdx + 1) % 3);
@@ -4404,7 +4442,7 @@ function pmSelect(i, open) { const it = pmItems(); pmSel = (i + it.length) % it.
   if (sec) document.querySelectorAll('#pmBody section').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
   if (open) { const go = it[pmSel].dataset.go; if (go === 'resume') toggleMenu(false); else if (go === 'map') openMap(); else { const b = document.querySelector('#pmBody section.on button'); b?.focus(); } } }
 function pmInfoText() { $('pmInfo').textContent = [REGION.name || '', $('clk').textContent + ' ' + $('clkd').textContent, VP.name, 'Damage ' + Math.round(bus.dmg) + '%'].filter(Boolean).join('  ·  '); }
-function toggleMenu(open) { const m = $('menu'), o = open ?? !m.classList.contains('open'); if (o === m.classList.contains('open')) return; m.classList.toggle('open', o); $('bMenu').setAttribute('aria-expanded', o); $('bMenu').textContent = o ? '✕' : '☰';
+function toggleMenu(open) { if (open !== false && !$('bigmap').hidden) closeMap(); const m = $('menu'), o = open ?? !m.classList.contains('open'); if (o === m.classList.contains('open')) return; m.classList.toggle('open', o); $('bMenu').setAttribute('aria-expanded', o); $('bMenu').textContent = o ? '✕' : '☰';
   if (o) { for (const k in keys) keys[k] = false; touch.l = touch.r = touch.g = touch.b = 0; pmSelect(0); if (!document.querySelector('#pmBody section.on')) document.querySelector('#pmBody section').classList.add('on'); pmInfoText(); pmItems()[0].focus({ preventScroll: true }); } }
 pmItems().forEach((b, i) => { b.onmouseenter = () => pmSelect(i); b.onclick = () => { audio(); pmSelect(i, true); }; });
 const gamePaused = () => $('menu').classList.contains('open') || !$('bigmap').hidden;

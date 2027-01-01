@@ -69,15 +69,6 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 @media(max-width:720px){#mapbox{width:110px}#mini{width:102px;height:102px}#stats{display:none}#stopbox{max-width:170px}#nstop{font-size:15px}button{font-size:13px;padding:5px 8px}}
 #bigmap{position:fixed;inset:0;z-index:20;background:#5f7a4a}#bigmap[hidden],#nav[hidden]{display:none}
 #bm{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
-#bmTop{position:absolute;top:10px;left:10px;width:min(360px,calc(100vw - 20px));max-height:calc(100vh - 20px);overflow:auto}
-#bmTop .row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}#bmTop small{opacity:.75;font-size:11px}
-#mq{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:8px 10px;border-radius:8px;border:0}
-#mres button{display:block;width:100%;text-align:left;margin-top:4px;font-size:13px}#mres span{opacity:.7;font-size:11px}
-#bmInfo{margin-top:6px;font-weight:700;color:var(--yel)}
-#nav{position:fixed;top:56px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;z-index:4;max-width:calc(100vw - 20px)}
-#navA{font-size:34px;line-height:1;color:#fff;background:#1a73e8;border-radius:10px;padding:6px 10px;min-width:40px;text-align:center}
-#navD{font-size:20px}#navT{font-size:14px}#navR{opacity:.75;font-size:11px}
-@media(max-width:720px){#nav{top:136px;left:10px;right:10px;transform:none}#navA{font-size:26px}#navD{font-size:16px}#navT{font-size:12px}}
 
 /* ---- game HUD ---- */
 .hudtx{font-family:system-ui,sans-serif;font-weight:900;text-shadow:0 0 2px #000,0 2px 3px rgba(0,0,0,.9),1px 1px 0 #000,-1px -1px 0 #000}
@@ -131,9 +122,43 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast){visibility:hidden}
 #switch.quiet,#load.quiet{background:#000 center/cover no-repeat}#switch.quiet>*:not(.spin),#load.quiet>div{display:none}
 .spin{position:fixed;right:22px;bottom:22px;width:26px;height:26px;border-radius:50%;border:3px solid rgba(255,255,255,.35);border-top-color:#f5b800;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
-#bmTop button:disabled{opacity:.4;cursor:default}
+/* ---- one look for every screen: dark glass, gold accent, bold italic capitals ---- */
+:root{--gold:#f5b800;--glass:rgba(6,12,14,.88);--line:rgba(255,255,255,.14)}
+.gbtn{font:800 14px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;color:#fff;background:rgba(255,255,255,.08);border:2px solid var(--line);border-radius:3px;min-height:44px;padding:8px 16px;clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);cursor:pointer}
+.gbtn:hover{background:rgba(245,184,0,.2);border-color:rgba(245,184,0,.75)}.gbtn:disabled{opacity:.35;cursor:default}
+.gbtn.gold{background:var(--gold);color:#111;border-color:var(--gold)}.gbtn.gold:hover{filter:brightness(1.1)}
+.gbtn.ghost{background:transparent}.gbtn small{font-size:10px;opacity:.7;margin-left:4px}
+#bmBar{position:absolute;top:0;left:0;right:0;display:flex;align-items:flex-start;gap:16px;padding:14px 18px;background:linear-gradient(rgba(3,8,10,.85),rgba(3,8,10,0));pointer-events:none}
+#bmBar>*{pointer-events:auto}
+#bmTitle{font:900 italic 34px/1 system-ui,sans-serif;color:#fff;letter-spacing:.04em;text-shadow:3px 3px 0 #c8102e;padding-top:4px;white-space:nowrap}
+#bmTitle span{display:block;font:800 12px/1.6 system-ui;font-style:normal;color:var(--gold);letter-spacing:.2em;text-shadow:none;text-transform:uppercase}
+#bmSearch{flex:1;max-width:460px;margin:0 auto;position:relative}
+#mq{width:100%;font:700 15px system-ui,sans-serif;color:#fff;padding:12px 14px;background:var(--glass);border:2px solid var(--line);border-left:4px solid var(--gold);border-radius:3px;outline:none}
+#mq:focus{border-color:rgba(245,184,0,.8);border-left-color:var(--gold)}#mq::placeholder{color:rgba(255,255,255,.55)}
+#mres{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--glass);border:1px solid var(--line);max-height:min(360px,55vh);overflow:auto}#mres[hidden]{display:none}
+#mres button{display:block;width:100%;text-align:left;font:700 14px system-ui;color:#fff;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:9px 12px;min-height:0;cursor:pointer}
+#mres button:hover,#mres button:focus{background:rgba(245,184,0,.2);outline:none}#mres span{display:block;font-size:11px;opacity:.6;text-transform:uppercase;letter-spacing:.06em;font-weight:800}
+#bmZoom{position:absolute;right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px}#bmZoom .gbtn{width:46px;padding:0;font-size:20px;clip-path:none;background:var(--glass)}
+#bmCard{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);width:min(560px,calc(100vw - 24px));background:var(--glass);border:1px solid var(--line);border-left:5px solid var(--gold);padding:14px 18px}#bmCard[hidden]{display:none}
+#bmName{font:900 italic 24px/1.1 system-ui,sans-serif;color:#fff;text-transform:uppercase;letter-spacing:.02em}
+#bmInfo{margin:4px 0 12px;font:800 13px system-ui;color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+#bmCard .acts{display:flex;flex-wrap:wrap;gap:8px}#bmCard .acts [hidden]{display:none}
+#bmHint{position:absolute;left:0;right:0;bottom:0;padding:10px 18px;text-align:center;font:800 11px system-ui;text-transform:uppercase;letter-spacing:.1em;color:rgba(255,255,255,.75);background:linear-gradient(rgba(3,8,10,0),rgba(3,8,10,.8));pointer-events:none}
+#bmHint kbd{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);border-radius:3px;padding:1px 6px;margin:0 4px 0 12px;font:800 11px system-ui}
+#nav{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:center;z-index:4;max-width:min(520px,calc(100vw - 260px));background:var(--glass);border-left:5px solid var(--gold);padding:8px 10px 8px 8px}
+#navA{font-size:30px;line-height:1;color:#111;background:var(--gold);padding:8px 10px;min-width:48px;text-align:center;clip-path:polygon(0 0,100% 0,calc(100% - 7px) 100%,0 100%)}
+#navD{font:900 italic 22px/1 system-ui;color:#fff}#navT{font:800 13px system-ui;color:#fff;text-transform:uppercase;letter-spacing:.04em;margin-top:2px}#navR{display:block;opacity:.7;font:700 11px system-ui;text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
+#navX{background:none;border:0;color:#fff;font-size:18px;min-height:36px;padding:0 6px}
+@media(max-width:720px){#nav{top:70px;left:10px;right:10px;transform:none;max-width:none}#navD{font-size:17px}#bmTitle{font-size:22px}#bmHint{display:none}#bmCard{bottom:12px}#bmZoom{top:auto;bottom:190px;transform:none}#bmBar{flex-wrap:wrap;gap:8px;padding:10px}#bmSearch{order:3;flex-basis:100%;max-width:none}#bmX{margin-left:auto}}
+#load,#switch{background:radial-gradient(circle at 30% 40%,#1c2a2a,#030708 70%)}
+#load h1{font:900 italic clamp(18px,7vw,48px)/1.05 system-ui,sans-serif;overflow-wrap:anywhere;color:#fff;letter-spacing:.03em;text-shadow:4px 4px 0 #c8102e;text-transform:uppercase}
+#load p{font:800 clamp(10px,3vw,13px) system-ui;text-transform:uppercase;letter-spacing:.16em;color:var(--gold)}
+#loadtrack{height:8px;border-radius:0;background:rgba(255,255,255,.12);transform:skewX(-16deg)}#loadbar{background:var(--gold)}
+#loadmsg{font:700 12px system-ui;text-transform:uppercase;letter-spacing:.12em;opacity:.7}
+#toast{background:var(--glass);border-left:5px solid var(--gold);border-radius:0;font:900 italic 16px system-ui;text-transform:uppercase;letter-spacing:.04em;padding:10px 16px}
+#touch button{background:rgba(6,12,14,.6)!important;border:3px solid rgba(255,255,255,.55);color:#fff}#tg{background:rgba(245,184,0,.85)!important;color:#111!important;border-color:var(--gold)}
+body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opacity:.5}
 /* ---- big map ---- */
-#bmTop{background:rgba(3,8,10,.86);border-radius:4px;border-left:4px solid #f5b800}#bmTop .row button{border-radius:3px}
 @media(prefers-reduced-motion:reduce){#toast,#loadbar{transition:none}#menu.open,#pmBody section,#pmList button,#pmList button::before{animation:none;transition:none}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
@@ -162,9 +187,9 @@ body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast){visibility:hidden}
       <div id="help">
         <p><kbd>W</kbd><kbd>S</kbd> drive / brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake</p>
         <p><kbd>H</kbd> horn · <kbd>E</kbd> doors · <kbd>P</kbd> autopilot · <kbd>R</kbd> repair &amp; reset</p>
-        <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> labels · <kbd>T</kbd> toy lens · <kbd>M</kbd> sound</p>
+        <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> labels · <kbd>T</kbd> toy lens · <kbd>U</kbd> sound</p>
         <p><kbd>N</kbd> skip ahead in time · <kbd>B</kbd> clock speed · <kbd>K</kbd> weather</p>
-        <p><kbd>V</kbd> change vehicle · <kbd>G</kbd> map &amp; directions · <kbd>Esc</kbd> pause</p>
+        <p><kbd>V</kbd> change vehicle · <kbd>M</kbd> map &amp; directions · <kbd>Esc</kbd> pause / back</p>
         <p>In driver view, drag to look around.</p>
       </div></section>
   </div>
@@ -177,11 +202,17 @@ body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast){visibility:hidden}
   <div id="stats" class="panel"><span hidden>On board <b id="pax">0</b> · <b id="fare">₹0</b> · <b id="rate">★ 5.0</b></span>Damage <b id="dmg">0%</b><div id="dmgtrack"><div id="dmgbar"></div></div></div>
 </div>
 <div id="toast" class="panel"></div>
-<div id="nav" class="panel" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
 <div id="bigmap" hidden><canvas id="bm"></canvas>
-  <div id="bmTop" class="panel"><input id="mq" type="search" placeholder="Search any place in Thiruvananthapuram…" autocomplete="off" aria-label="Search places in this area"><div id="mres"></div><div id="bmInfo"></div>
-    <div class="row"><button id="bmGo" disabled>➜ Directions</button><button id="bmTp" disabled>✦ Teleport</button><button id="bmClr">Clear route</button><button id="bmX">Close</button></div><small>Search or tap any place in the city · drag to move · pinch or scroll to zoom</small></div></div>
+  <div id="bmBar"><div id="bmTitle">MAP<span id="bmArea"></span></div>
+    <div id="bmSearch"><input id="mq" type="search" placeholder="Search any place in Thiruvananthapuram…" autocomplete="off" aria-label="Search places in the city"><div id="mres" hidden></div></div>
+    <button id="bmX" class="gbtn ghost" aria-label="Close the map">✕ <small>ESC</small></button></div>
+  <div id="bmZoom"><button id="bmZin" class="gbtn" aria-label="Zoom in">＋</button><button id="bmZout" class="gbtn" aria-label="Zoom out">－</button><button id="bmMe" class="gbtn" aria-label="Centre on your vehicle">◎</button></div>
+  <div id="bmCard" hidden><div id="bmName"></div><div id="bmInfo"></div>
+    <div class="acts"><button id="bmGo" class="gbtn gold">➜ Directions</button><button id="bmTp" class="gbtn">✦ Teleport</button><button id="bmClr" class="gbtn ghost">Clear route</button></div></div>
+  <div id="bmHint"><kbd>Drag</kbd> move <kbd>Scroll</kbd> zoom <kbd>Tap</kbd> choose a place <kbd>Esc</kbd> back</div>
+</div>
+<div id="nav" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
 <div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button></div>
-<script type="module" src="game.js?v=20270101c"></script>
+<script type="module" src="game.js?v=20270101d"></script>
 </body>
 </html>
