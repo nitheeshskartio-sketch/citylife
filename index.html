@@ -166,12 +166,25 @@ body:has(#menu.open) :is(#top,#mapbox,#dash,#nav,#toast,#taxi,#cash){visibility:
 body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opacity:.5}
 /* ---- big map ---- */
 @media(prefers-reduced-motion:reduce){#toast,#loadbar{transition:none}#menu.open,#pmBody section,#pmList button,#pmList button::before{animation:none;transition:none}}
+
+/* loading screen when the map changes: the last picture blurred and dimmed behind the next area's name, a bar and a tip */
+#load.trans,#switch.trans{background:#05090a;isolation:isolate}
+#load.trans::before,#switch.trans::before{content:'';position:absolute;inset:-30px;background:var(--shot,none) center/cover no-repeat;filter:blur(10px) brightness(.42) saturate(.8);z-index:-1}
+#switch.trans{opacity:0;transition:opacity .25s}#switch.trans.on{opacity:1}
+#load.trans p,#switch.trans .lk{font:800 clamp(10px,3vw,13px) system-ui;text-transform:uppercase;letter-spacing:.3em;color:var(--gold);margin:0 0 6px}
+#switch.trans h1{font:900 italic clamp(18px,7vw,48px)/1.05 system-ui,sans-serif;overflow-wrap:anywhere;color:#fff;letter-spacing:.03em;text-shadow:4px 4px 0 #c8102e;text-transform:uppercase;margin:0 0 18px}
+#switch.trans .ltrack{width:min(360px,80vw);height:8px;margin:0 auto;background:rgba(255,255,255,.12);transform:skewX(-16deg);overflow:hidden;position:relative}
+#switch.trans .ltrack i{position:absolute;top:0;bottom:0;width:35%;background:var(--gold);animation:lslide 1.1s ease-in-out infinite}@keyframes lslide{from{left:-35%}to{left:100%}}
+#switch.trans .lmsg{margin-top:10px;font:700 12px system-ui;text-transform:uppercase;letter-spacing:.12em;opacity:.7}
+.ltip{margin:26px auto 0;max-width:min(420px,84vw);font:600 13px/1.4 system-ui;color:#e8e4da;opacity:.8}.ltip::before{content:'Tip · ';color:var(--gold);font-weight:800}
+#load{transition:opacity .45s}#load.gone{opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#switch.trans .ltrack i{animation:none;left:0;width:100%}#load,#switch.trans{transition:none}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="load"><div><h1 id="loadh">CityLife</h1><p>Drive anywhere in Thiruvananthapuram, on a miniature model of the real streets</p><div id="loadtrack"><div id="loadbar"></div></div><div id="loadmsg">Loading the map…</div></div></div>
-<script>try{const s=sessionStorage.getItem('triv-shot');if(s&&(location.hash.includes('trip=')||(window.name||'').startsWith('triv-trip:'))){const l=document.getElementById('load');l.classList.add('quiet');l.style.backgroundImage='url('+s+')';l.insertAdjacentHTML('beforeend','<i class="spin"></i>');}}catch(e){}</script>
+<script>try{const s=sessionStorage.getItem('triv-shot');if(s&&(location.hash.includes('trip=')||(window.name||'').startsWith('triv-trip:'))){const l=document.getElementById('load'),n=sessionStorage.getItem('triv-next');l.classList.add('trans');l.style.setProperty('--shot','url('+s+')');if(n)document.getElementById('loadh').textContent=n;const lp=l.querySelector('p');lp.textContent='Now entering';lp.parentNode.insertBefore(lp,document.getElementById('loadh'));const T=['Press F to get out and walk, and F again by a vehicle to get in','Hold Space for the handbrake','Press C to change the camera','Hold Shift to run when on foot','Brake before a bend: the nose dips and the car turns in','Go easy over the speed humps, or the wheels leave the road'];l.firstElementChild.insertAdjacentHTML('beforeend','<div class="ltip"></div>');l.querySelector('.ltip').textContent=T[Math.floor(Math.random()*T.length)];}}catch(e){}</script>
 <div id="stage"></div>
 <div id="top">
   <button id="bMenu" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button><button id="bMap" aria-label="Map and directions">🗺</button>
@@ -222,6 +235,6 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 </div>
 <div id="nav" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
 <div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button><button id="tf" aria-label="Get in or out">⇆</button></div><div id="stam" hidden><i id="stamI"></i></div>
-<script type="module" src="game.js?v=20270101w"></script>
+<script type="module" src="game.js?v=20270101x"></script>
 </body>
 </html>

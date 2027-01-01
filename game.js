@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101w'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101x'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -322,13 +322,18 @@ function readTrip() { // the trip state survives the reload in the window name (
   try { if (typeof window.name === 'string' && window.name.startsWith('triv-trip:')) { const st = JSON.parse(window.name.slice(10)); window.name = ''; return st; } } catch (e) { window.name = ''; }
   try { const m = location.hash.match(/trip=([^&]+)/); return m ? JSON.parse(decodeURIComponent(m[1])) : null; } catch (e) { return null; } }
 function tripState(extra) { return Object.assign({ nav: nav && !nav.arrived ? [Math.round(nav.dest.x), Math.round(nav.dest.z), nav.dest.name] : undefined, dmg: bus.dmgBy ? Object.assign({}, bus.dmgBy, { [VP.k]: [bus.dmg, bus.broken] }) : undefined, r: REGION.id, x: +bus.x.toFixed(1), z: +bus.z.toFixed(1), h: +bus.h.toFixed(3), v: +bus.v.toFixed(2), fare: bus.fare, rdir: bus.rdir, cam: camMode, auto: bus.auto, veh: VP.k, ssn: SEASON || undefined, taxi: taxiState(), clk: [Math.round(CLOCK.min * 10) / 10, CLOCK.day, rateIdx] }, extra || {}); }
+const LOAD_TIPS = ['Press F to get out and walk, and F again by a vehicle to get in', 'Hold Space for the handbrake', 'Press C to change the camera', 'Hold Shift to run when on foot', 'Brake before a bend: the nose dips and the car turns in', 'Go easy over the speed humps, or the wheels leave the road'];
 function switchRegion(r, st) {
   if (switching) return;
   { let log = []; try { log = JSON.parse(sessionStorage.getItem('triv-sw') || '[]'); } catch (e) {} const now = Date.now(); log = log.filter(t => now - t < 40000); // never reload in a loop
     if (log.length >= 4) return; log.push(now); try { sessionStorage.setItem('triv-sw', JSON.stringify(log)); } catch (e) {} }
   switching = true;
   let shot = ''; try { composer.render(0); shot = renderer.domElement.toDataURL('image/jpeg', .72); sessionStorage.setItem('triv-shot', shot); } catch (e) {} // the last picture, kept on screen until the next area is ready
-  const ov = document.createElement('div'); ov.id = 'switch'; ov.className = 'quiet'; if (shot) ov.style.backgroundImage = `url(${shot})`; ov.innerHTML = '<i class="spin"></i>'; document.body.appendChild(ov);
+  try { sessionStorage.setItem('triv-next', r.name || ''); } catch (e) {}
+  // a loading screen over the last picture (blurred and dimmed): where you are going, a moving bar, and a tip; the next page shows the same until it is ready
+  const ov = document.createElement('div'); ov.id = 'switch'; ov.className = 'trans'; if (shot) ov.style.setProperty('--shot', `url(${shot})`);
+  ov.innerHTML = `<div><p class="lk">Now entering</p><h1>${esc(r.name || 'Next area')}</h1><div class="ltrack"><i></i></div><div class="lmsg">Loading the streets…</div><div class="ltip">${esc(LOAD_TIPS[Math.floor(Math.random() * LOAD_TIPS.length)])}</div></div>`;
+  document.body.appendChild(ov); requestAnimationFrame(() => ov.classList.add('on'));
   const js = JSON.stringify(st), h = '#trip=' + encodeURIComponent(js); try { window.name = 'triv-trip:' + js; } catch (e) {}
   setTimeout(() => { try { history.replaceState(null, '', h); } catch (e) { try { location.hash = h; } catch (e2) {} } try { location.reload(); } catch (e) { location.href = location.href.split('#')[0] + h; } }, 80);
 }
@@ -5965,7 +5970,7 @@ async function start(saved) {
       const fc = []; for (const t of tiles.values()) t.detail.visible = t.mid.visible = true; root.traverse(o => { if (o.userData.tile && o.frustumCulled) { o.frustumCulled = false; fc.push(o); } });
       renderer.render(scene, camera); fc.forEach(o => o.frustumCulled = true); }
     setLoad('Building the streets around the bus…', .97); await frame(); updateTiles(0, true); for (const t of tileQ.slice()) if (t.d < 230) while (!stepTile(t, Infinity)); updateTiles(0, true);
-    setLoad('Ready', 1); setTimeout(() => $('load').remove(), 250);
+    setLoad('Ready', 1); setTimeout(() => { const l = $('load'); l.classList.add('gone'); setTimeout(() => l.remove(), 450); }, 250); // fade the loading screen out
     loop();
   } catch (err) { console.error(err); $('loadmsg').textContent = 'Could not start: ' + err.message; }
   clearTimeout(dog);
