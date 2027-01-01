@@ -311,7 +311,7 @@ function textTex(lines, w, h, bg, fg) {
 let D, bounds, route, rcum, RLEN, stops = [], links = [], jAdj = [], roadsP = [];
 // ---------- areas: the wider city is cut into overlapping areas; only the one around the bus is built ----------
 let REGIONS = [], REGION = null, regT = 0, switching = false;
-const BUILD = '20270101n'; // bump when the map files change, so no browser mixes old and new ones
+const BUILD = '20270101o'; // bump when the map files change, so no browser mixes old and new ones
 const regionAt = (x, z) => REGIONS.find(r => x >= r.cell[0] && x <= r.cell[2] && z >= r.cell[1] && z <= r.cell[3]);
 async function loadRegionData(id) {
   if (window.TRIV_REGIONS) { const b = atob(TRIV_REGIONS.data[id]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
@@ -1726,7 +1726,6 @@ function updateLocals(dt) {
       const ok = opts.filter(o => turnOf(o) < 2.1); // no hairpins: real vehicles can't turn that sharp at a lane corner
       if (ok.length) { const o = pick(ok); v.ri = o.ri; v.dir = o.at === 0 ? 1 : -1; v.s = 0; }
       else if (farFromView(v.x, v.z)) { placeLocal(v); continue; }
-      else if (v.t === 'scooter' || v.t === 'auto') { v.dir = -v.dir; v.s = 1; v.speed = Math.min(v.speed, 1.5); } // a tight U-turn, the way scooters and autos do
       else { v.s = L - 1; v.speed = 0; v.wait = Math.max(v.wait, 0); v.parkedEnd = true; } } // a car waits at the dead end until nobody is looking
     if (v.parkedEnd) { v.speed = 0; if (farFromView(v.x, v.z)) { v.parkedEnd = false; placeLocal(v); } continue; }
     poseLocal(v, dt); v.wb ||= v.t === 'scooter' ? 1.2 : v.t === 'auto' ? 1.9 : 2.5;
@@ -2224,8 +2223,8 @@ function fitLink(l) {
 function chooseNext(v) {
   const l = links[v.link], j = v.dir > 0 ? l.b : l.a;
   let opts = (jAdj[j] || []).filter(o => o.i !== v.link);
-  if (!opts.length) opts = (jAdj[j] || []);
-  if (!opts.length) return null;
+  if (!opts.length) return null; // a dead end of the traffic network (the map's edge, or the end of a mapped road): no turning round on the spot
+  { const gentle = opts.filter(o => turnAngle(v, o) < 2.5); if (gentle.length) opts = gentle; } // no hairpin back the way it came while there is a proper way on
   const wsum = opts.reduce((s, o) => s + links[o.i].w, 0); let r = rnd() * wsum, ch = opts[0];
   for (const o of opts) { r -= links[o.i].w; if (r <= 0) { ch = o; break; } }
   return ch;
@@ -2239,8 +2238,7 @@ function nextLink(v) {
   if (v.next) { const ch = v.next, l = links[v.link]; v.next = null; v.s -= l.len; v.link = ch.i; v.dir = ch.dir; v.s = clamp(v.s, 0, links[ch.i].len); return; }
   const l = links[v.link], j = v.dir > 0 ? l.b : l.a;
   let opts = (jAdj[j] || []).filter(o => o.i !== v.link);
-  if (!opts.length) opts = (jAdj[j] || []);
-  if (!opts.length) { v.dir = -v.dir; v.s = 0; return; }
+  if (!opts.length) { v.s = l.len - .05; v.dead = true; return; } // a dead end: it stops there (and goes elsewhere once nobody is looking) instead of spinning round over the kerb or turning the wrong way up a one-way road
   const wsum = opts.reduce((s, o) => s + links[o.i].w, 0); let r = rnd() * wsum, ch = opts[0];
   for (const o of opts) { r -= links[o.i].w; if (r <= 0) { ch = o; break; } }
   v.s -= l.len; v.link = ch.i; v.dir = ch.dir; v.s = clamp(v.s, 0, links[ch.i].len);
@@ -2263,7 +2261,7 @@ function respawnVeh(v) {
   const sp = busyHere.find(q => Math.hypot(q.x - bus.x, q.z - bus.z) < q.r + 600), near = sp && rnd() < .6 ? long.filter(l => { const m = l.p[l.p.length >> 1]; return Math.hypot(m[0] - sp.x, m[1] - sp.z) < sp.r + 120; }) : null; // near a busy spot, much of the traffic heads there
   for (let t = 0; t < 40; t++) { const l = near && near.length && t < 25 ? pick(near) : pick(long); v.link = links.indexOf(l); v.dir = l.ow ? 1 : (rnd() < .5 ? 1 : -1); v.s = rnd() * l.len; placeVeh(v, 0); v.h = v.th;
     if (Math.hypot(v.x - bus.x, v.z - bus.z) > (near && t < 25 ? 70 : 150) && !vehicles.some(o => o !== v && obbHit(v, o, 1.5))) break; }
-  v.speed = 0; v.stuck = 0; v.ov = v.ovT = 0; v.passing = null; v.blockT = 0; v.ex = v.ez = 0; v.rx = v.rz = undefined; v.bx = undefined; v.rh = v.h; v.next = null; v.mesh.position.set(v.x, 0, v.z); v.mesh.rotation.y = v.h;
+  v.speed = 0; v.stuck = 0; v.dead = false; v.ov = v.ovT = 0; v.passing = null; v.blockT = 0; v.ex = v.ez = 0; v.rx = v.rz = undefined; v.bx = undefined; v.rh = v.h; v.next = null; v.mesh.position.set(v.x, 0, v.z); v.mesh.rotation.y = v.h;
 }
 // overlap test on what is actually drawn (vehicles show a smoothed pose slightly off their lane point)
 const poseOf = (o) => o.rx !== undefined ? { x: o.rx, z: o.rz, h: o.rh, len: o.len, hw: o.hw } : o;
@@ -2307,9 +2305,11 @@ function updateTraffic(dt) {
     v.ov = (v.ov || 0) + clamp((v.ovT || 0) - (v.ov || 0), -dt * .8, dt * .8); // drift across smoothly, never a snap
     if (Math.abs(v.ov) < .02 && !v.ovT) v.ov = 0;
     let target = block ? 0 : v.vmax;
+    if (v.dead) { target = 0; if (farFromView(v.rx ?? v.x, v.rz ?? v.z) || v.stuck > 20) { respawnVeh(v); continue; } }
     if (v.ovT && Math.abs(v.ov - v.ovT) > .6) target = Math.min(target, 4); // ease out into the other lane
     if (v.ovT && Math.abs(v.ov - v.ovT) <= .6 && !block) target = Math.min(v.vmax, 9); // pass at a sensible speed
     const toEnd = lk.len - v.s; if (toEnd < 25) { if (v.next === undefined || v.next === null) { v.next = chooseNext(v); v.turn = v.next ? turnAngle(v, v.next) : 0; }
+      if (!v.next) target = Math.min(target, Math.max(0, (toEnd - 1.5) * .6)); // nowhere to go on from here: ease to a stop at the end
       if (v.turn > .3) target = Math.min(target, v.t === 'bus' || v.heavy ? Math.max(2.2, 6 - v.turn * 3) + toEnd * .15 : Math.max(3.2, 9 - v.turn * 4.5) + toEnd * .25); }
     // autos and private buses pull over without warning to pick someone up
     if (!v.halt && (v.t === 'auto' || v.priv) && !block && line === null && !sb && lk.w >= 7 && lk.len - v.s > 30 && v.s > 10 && rnd() < dt * (v.priv ? .012 : .008)) v.halt = (v.priv ? 7 : 4) + rnd() * 8;
@@ -2874,21 +2874,23 @@ function buildTrain(lines) {
   if (!best) return;
   const cars = makeTrainCars(5);
   cars.forEach(c => { c.visible = false; root.add(c); });
-  const st = D.lm.station || best.p[0], endAt0 = Math.hypot(best.p[0][0] - st[0], best.p[0][1] - st[1]) < Math.hypot(best.p[best.p.length - 1][0] - st[0], best.p[best.p.length - 1][1] - st[1]);
-  const gap = 19.2, dIn = endAt0 ? -1 : 1;
-  train = { ...best, cars, gap, dIn, farS: dIn > 0 ? -gap * 6 - 10 : best.L + gap * 6 + 10, stopS: endAt0 ? 30 : best.L - 30, s: 0, v: 0, state: 'wait', t: 15, st: cars.map(() => ({})) };
+  const st = D.lm.station || best.p[best.p.length >> 1]; let stS = 0, bd = 1e9; // where along the line the station platform is
+  for (let k = 0; k + 1 < best.p.length; k++) { const a = best.p[k], b = best.p[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1, t = clamp(((st[0] - a[0]) * dx + (st[1] - a[1]) * dz) / L2, 0, 1), d = Math.hypot(a[0] + dx * t - st[0], a[1] + dz * t - st[1]); if (d < bd) { bd = d; stS = best.c[k] + t * Math.sqrt(L2); } }
+  const gap = 19.2; stS = clamp(stS, Math.min(best.L / 2, 60), Math.max(best.L / 2, best.L - 60));
+  train = { ...best, cars, gap, dIn: 1, stS, farS: -gap * 6 - 10, stopS: stS, s: 0, v: 0, state: 'wait', t: 15, st: cars.map(() => ({})) };
 }
 function updateTrain(dt) {
   if (!train) return; const T = train;
-  if (T.state === 'wait') { T.t -= dt; if (T.t > 0) return; T.state = 'in'; T.s = T.farS; T.v = 13; T.cars.forEach(c => c.visible = true); trainHorn(); }
+  if (T.state === 'wait') { T.t -= dt; if (T.t > 0) return; T.dIn = -T.dIn; T.farS = T.dIn > 0 ? -T.gap * 6 - 10 : T.L + T.gap * 6 + 10; T.stopS = T.stS; // each train comes from the other end: it stops at the platform and carries on, loco first, the way it came in
+    T.state = 'in'; T.s = T.farS; T.v = 13; T.cars.forEach(c => c.visible = true); trainHorn(); }
   let tv = 13;
   if (T.state === 'in') { const rem = (T.stopS - T.s) * T.dIn; tv = Math.min(13, Math.sqrt(Math.max(0, 2 * .7 * rem))); if (rem < .6 && T.v < .25) { T.state = 'dwell'; T.t = 25 + rnd() * 15; } }
   else if (T.state === 'dwell') { tv = 0; T.t -= dt; if (T.t <= 0) { T.state = 'out'; trainHorn(); } }
-  else tv = -11;
-  T.v += clamp(tv - T.v, -1.3 * dt, .6 * dt); T.s += T.dIn * T.v * dt;
+  else tv = 11; // pulls out forwards, never backwards
+  T.v += clamp(tv - T.v, -1.3 * dt, .6 * dt); T.v = Math.max(0, T.v); T.s += T.dIn * T.v * dt;
   T.cars.forEach((c, i) => { const s2 = T.s - T.dIn * i * T.gap; if (s2 < -12 || s2 > T.L + 12) { c.visible = false; return; } c.visible = true;
     const [x, z, tx, tz] = along(T.p, T.c, clamp(s2, 0, T.L)), h = Math.atan2(tx * T.dIn, tz * T.dIn); c.position.set(x, .5, z); c.rotation.y = h; animVeh(T.st[i], c, T.v, h, dt, 'bus'); });
-  if (T.state === 'out' && (T.s - T.farS) * T.dIn < 0) { T.state = 'wait'; T.t = 45 + rnd() * 45; T.cars.forEach(c => c.visible = false); }
+  if (T.state === 'out' && (T.dIn > 0 ? T.s - T.gap * 6 > T.L + 12 : T.s + T.gap * 6 < -12)) { T.state = 'wait'; T.t = 45 + rnd() * 45; T.cars.forEach(c => c.visible = false); }
 }
 function trainHorn() {
   if (!ac || muted) return; const g = ac.createGain(); g.gain.value = 0; g.connect(ac.destination); const t = ac.currentTime;
@@ -4036,13 +4038,17 @@ const HUB = /station|stand|hospital|medical|college|university|market|junction|t
 let taxiFig = null; // the passenger: waiting, walking to the vehicle, riding, walking away
 function taxiPerson() {
   const CK = crowdKit ||= makeCrowdKit(), g = new THREE.Group(), woman = Math.random() < .45;
-  g.add(new THREE.Mesh(CK.cloth, new THREE.MeshLambertMaterial({ vertexColors: true, color: rp(woman ? SAREE : SHIRT) })));
-  g.add(new THREE.Mesh(CK.head, new THREE.MeshLambertMaterial({ vertexColors: true, color: rp(SKIN) })));
+  const W = 0xffffff, cm = new THREE.MeshLambertMaterial({ vertexColors: true, color: rp(woman ? SAREE : SHIRT) }), sm = new THREE.MeshLambertMaterial({ vertexColors: true, color: rp(SKIN) });
+  g.add(new THREE.Mesh(taxiPerson.body ||= mergeGeometries([cyl(.17, .14, .62, 0, 1.12, 0, W, 0, 0, 0, 6), cyl(.15, .2, .8, 0, .42, 0, W, 0, 0, 0, 6), cyl(.045, .04, .55, -.21, 1.05, 0, W, 0, 0, -.12, 4)]), cm)); // one arm stays down
+  g.add(new THREE.Mesh(CK.head, sm));
+  const arm = new THREE.Group(); arm.position.set(.2, 1.36, 0); g.add(arm); // the other arm, from the shoulder: it waves you down
+  arm.add(new THREE.Mesh(taxiPerson.arm ||= cyl(.045, .04, .55, 0, .27, 0, W, 0, 0, 0, 4), cm), new THREE.Mesh(taxiPerson.hand ||= part(new THREE.SphereGeometry(.05, 6, 4), 0, .57, 0, W), sm));
+  arm.rotation.z = Math.PI - .12; g.userData.arm = arm;
   g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g; }
 function taxiFigAt(x, z, h) { if (!taxiFig) { taxiFig = { g: taxiPerson(), mode: 'wait', t: 0 }; } const f = taxiFig; if (f.g.parent !== root) { f.g.removeFromParent(); root.add(f.g); }
   f.x = x; f.z = z; f.h = h; f.g.scale.set(1, 1, 1); f.g.position.set(x, elevAt(x, z), z); f.g.rotation.set(0, h, 0); return f; }
 function taxiFigRemove() { if (taxiFig) { taxiFig.g.removeFromParent(); taxiFig = null; } }
-function taxiSeat() { const f = taxiFig; if (!f) return; f.g.removeFromParent(); f.mode = 'ride';
+function taxiSeat() { const f = taxiFig; if (!f) return; f.g.removeFromParent(); f.mode = 'ride'; if (f.g.userData.arm) f.g.userData.arm.rotation.set(0, 0, Math.PI - .12);
   if (VP.k === 'auto') { busG.add(f.g); f.g.position.set(0, .3, -.5); f.g.rotation.set(0, 0, 0); f.g.scale.set(.95, .66, .95); } } // on the auto's back bench; in a car they are out of sight inside
 function taxiSide(d) { const rx = Math.cos(bus.h), rz = -Math.sin(bus.h); return [bus.x - rx * d, bus.z - rz * d]; } // the kerb side (traffic keeps left)
 function taxiSay(s, t = 5) { taxi.msg = s; taxi.msgT = t; taxiUI(); }
@@ -4095,7 +4101,8 @@ function taxiCancel(why) { // the booking is dropped: no route, and a passenger 
 function updateTaxi(dt) {
   if (taxi.msgT > 0 && (taxi.msgT -= dt) <= 0) taxiUI();
   const f = taxiFig; if (f && f.g.parent === root) { // the passenger on foot
-    if (f.mode === 'wait') { f.t += dt; f.g.rotation.y = Math.atan2(bus.x - f.x, bus.z - f.z); f.g.position.y = elevAt(f.x, f.z) + (Math.hypot(bus.x - f.x, bus.z - f.z) < 60 ? Math.abs(Math.sin(f.t * 5)) * .05 : 0); } // a hopeful little bounce as you come near
+    if (f.mode === 'wait') { f.t += dt; const dd = Math.hypot(bus.x - f.x, bus.z - f.z), arm = f.g.userData.arm; f.g.rotation.y = Math.atan2(bus.x - f.x, bus.z - f.z); f.g.position.y = elevAt(f.x, f.z);
+      if (arm) { const want = dd < 120 ? 1 : 0; f.wv = (f.wv || 0) + (want - (f.wv || 0)) * Math.min(1, dt * 4); arm.rotation.z = (Math.PI - .12) * (1 - f.wv) + (-.35 + Math.sin(f.t * 9) * .32) * f.wv; arm.rotation.x = -.15 * f.wv; } } // sees you coming: arm up, waving
     else if (f.mode === 'walk' || f.mode === 'leave') { f.t += dt; const [tx, tz] = f.mode === 'walk' ? taxiSide(1.2) : [f.x + Math.sin(f.h) * 3, f.z + Math.cos(f.h) * 3], dx = tx - f.x, dz = tz - f.z, L = Math.hypot(dx, dz);
       if (f.mode === 'walk' && (L < .5 || f.t > 6)) { taxiSeat(); startRide(); }
       else if (f.mode === 'leave' && f.t > 5) taxiFigRemove();
@@ -4110,7 +4117,7 @@ function updateTaxi(dt) {
     const v = Math.abs(bus.v);
     if (j.stage === 'pick') { const d = Math.hypot(j.px - bus.x, j.pz - bus.z);
       if (!taxiFig && d < 700 && j.px > bounds[0] && j.px < bounds[2] && j.pz > bounds[1] && j.pz < bounds[3]) taxiFigAt(j.px, j.pz, j.ph).mode = 'wait'; // back in the passenger's area
-      if (d < 16 && v < 1.2 && taxiFig && taxiFig.mode === 'wait') { j.stage = 'board'; taxiFig.mode = 'walk'; taxiFig.t = 0; }
+      if (d < 16 && v < 1.2 && taxiFig && taxiFig.mode === 'wait') { j.stage = 'board'; taxiFig.mode = 'walk'; taxiFig.t = 0; const a = taxiFig.g.userData.arm; if (a) a.rotation.set(0, 0, Math.PI - .12); }
       if (!nav && d > 30) navTo(j.px, j.pz, 'Passenger ' + j.pname); }
     else if (j.stage === 'board') { if (v > 2.5 && taxiFig) { j.stage = 'pick'; taxiFigAt(taxiFig.x, taxiFig.z, taxiFig.h).mode = 'wait'; } } // drove off before they got in
     else if (j.stage === 'ride') { const d = Math.hypot(j.dx - bus.x, j.dz - bus.z);
@@ -4347,7 +4354,7 @@ function buildPeds() {
   };
   pedIM.umb.material.side = THREE.DoubleSide;
   pedIM.skirt.material.side = THREE.DoubleSide;
-  const walkRoads = roadsP.filter(r => !r.br && r.cls < 3 && r.c[r.c.length - 1] > 30);
+  const walkRoads = roadsP.filter(r => !r.br && r.cls < 3 && r.c[r.c.length - 1] > 30 && !/flyover|underpass|\bupas\b|over ?bridge|bypass/i.test(r.name || '')); // nobody strolls along a flyover or an underpass
   seed = 4242;
   for (let i = 0; i < NPED; i++) {
     const woman = rnd() < .48, saree = woman && rnd() < .55, mundu = !woman && rnd() < .38, skirt = woman || mundu;
@@ -4359,7 +4366,7 @@ function buildPeds() {
     pedIM.torso.setColorAt(i, top); pedIM.head.setColorAt(i, sk); pedIM.hair.setColorAt(i, C(!woman && rnd() < .2 ? 0x8a8a8a : 0x161210)); pedIM.bun.setColorAt(i, C(0x161210)); pedIM.skirt.setColorAt(i, low); pedIM.hips.setColorAt(i, low);
     const sleeve = saree || woman && rnd() < .5 ? sk : top;
     for (const k of [0, 1]) { pedIM.thigh.setColorAt(i * 2 + k, p.legC); pedIM.shin.setColorAt(i * 2 + k, skirt ? sk : low); pedIM.foot.setColorAt(i * 2 + k, C(pick([0x3b2a1e, 0x1a1a1a, 0x6b4a32, 0x8a7a6a]))); pedIM.uarm.setColorAt(i * 2 + k, rnd() < .7 && !saree ? top : sleeve); pedIM.farm.setColorAt(i * 2 + k, sk); }
-    if (i < WALKERS) { const r = pick(walkRoads), side = rnd() < .5 ? -1 : 1, L = r.c[r.c.length - 1]; p.r = r; p.off = side * (r.cls < 2 ? r.w / 2 + .9 + rnd() * .7 : r.w / 2 - .45 - rnd() * .3); p.dir = rnd() < .5 ? 1 : -1; p.s0 = rnd() * L; p.s1 = Math.min(L, p.s0 + 40 + rnd() * 120); p.s = p.s0 + rnd() * (p.s1 - p.s0); }
+    if (i < WALKERS) { const r = pick(walkRoads), side = rnd() < .5 ? -1 : 1, L = r.c[r.c.length - 1]; p.r = r; p.off = side * (r.cls < 2 ? r.w / 2 + .9 + rnd() * .7 : r.w / 2 - .15 - rnd() * .2); /* the footpath, or on a lane with none the very edge of the tarmac */ p.dir = rnd() < .5 ? 1 : -1; p.s0 = 10 + rnd() * (L - 20); p.s1 = Math.min(L - 10, p.s0 + 40 + rnd() * 120); if (p.s1 - p.s0 < 8) p.s0 = Math.max(10, p.s1 - 8); p.s = p.s0 + rnd() * (p.s1 - p.s0); } /* the walk turns round short of the road's ends: those are junctions, in the middle of the crossing road */
     else p.mode = 'hide';
     peds.push(p);
   }
@@ -4495,8 +4502,13 @@ function updatePeds(dt) {
       let side = 0; if (!lead) for (const q of peds) { if (q === p || q.r !== p.r || q.mode !== 'walk' || q.pair === p) continue; const ds = (q.s - p.s) * p.dir; if (ds > 0 && ds < 4.5 && Math.abs(q.off - p.off - (q.lat || 0) + (p.lat || 0)) < .7) { side = q.dir !== p.dir ? .6 : (ds < 1.6 ? .55 : 0); break; } }
       if (lead) side = lead.lat || 0;
       p.lat = (p.lat || 0) + ((side * -Math.sign(p.off) * (p.dir > 0 ? 1 : -1) * 0 + side * (p.off > 0 ? -1 : 1)) - (p.lat || 0)) * Math.min(1, dt * 1.5);
-      const wob = Math.sin(p.s * .21 + p.i) * .12;
-      const [x, z, tx, tz] = along(p.r.p, p.r.c, p.s), o = p.off + p.lat + wob + (p.pairOff || 0); p.x = x - tz * o; p.z = z + tx * o;
+      const wob = Math.sin(p.s * .21 + p.i) * .06, [x, z, tx, tz] = along(p.r.p, p.r.c, p.s), sg = p.off < 0 ? -1 : 1;
+      let o = p.off + p.lat + wob + (p.pairOff || 0);
+      if ((p.pchk = (p.pchk || 0) - dt) <= 0) { p.pchk = .35 + rnd() * .2; let add = 0; // out of the traffic: where this spot is inside some carriageway (another road's, a junction, the other half of a dual carriageway), step out to its edge
+        for (const e of [0, .4, .8, 1.3, 1.8, 2.4, 3, 3.8]) { const oo = o + sg * e; if (carriageDist(x - tz * oo, z + tx * oo, 5) > -.2) { add = e; break; } add = -1; }
+        p.pushT = add < 0 ? (p.pushT || 0) * .5 : add; } // nowhere clear (crossing the mouth of a side road): keep going straight over
+      p.push = (p.push || 0) + ((p.pushT || 0) - (p.push || 0)) * Math.min(1, dt * 2.5); o += sg * p.push;
+      p.x = x - tz * o; p.z = z + tx * o;
       p.y = (p.r.cls < 2 && !onRoad(p.x, p.z, .1, false) ? (p.r.cls ? .33 : .36) : 0) + elevAt(p.x, p.z, tx, tz);
       const th = Math.atan2(tx * p.dir, tz * p.dir); p.turnT = Math.max(0, (p.turnT || 0) - dt);
       p.h += wrapA(th - p.h) * Math.min(1, dt * (p.turnT > 0 ? 3.5 : 6)); // the body turns, it doesn't flip

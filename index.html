@@ -57,7 +57,7 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 #toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);font-size:18px;font-weight:700;opacity:0;transition:opacity .4s;pointer-events:none;text-align:center}
 #toast.show{opacity:1}
 #taxi{position:fixed;right:16px;top:152px;z-index:4;width:200px;max-width:46vw;background:rgba(10,12,14,.55);border-radius:6px;padding:7px 10px;font:12px/1.4 system-ui;color:#f2f2f2;text-align:right;text-shadow:0 1px 2px #000}#taxi[hidden],#txBtns[hidden]{display:none}#taxi b{display:block;font:700 11px system-ui;text-transform:uppercase;letter-spacing:.08em;color:#f5c542;margin-bottom:1px}#taxi small{display:block;margin-top:4px;opacity:.6;font-size:10.5px}#txBtns{display:flex;justify-content:flex-end;gap:14px;margin-top:5px}#txBtns a{cursor:pointer;font-weight:700;font-size:12px;color:#8fe39a;pointer-events:auto}#txBtns #txN{color:#cfcfcf}#txBtns a:hover{text-decoration:underline}
-@media(max-width:720px){#taxi{top:124px;right:10px;font-size:11px;width:180px}}
+@media(max-width:720px){#taxi{top:124px;right:10px;font-size:11px;width:180px}body:has(#nav:not([hidden])) #taxi{top:180px}}
 #load{position:fixed;inset:0;display:grid;place-items:center;background:#173326;z-index:9;text-align:center;padding:20px}
 #load h1{margin:0 0 4px;font-size:40px;line-height:1.05;color:var(--yel);font-weight:800}
 #load p{margin:0 0 18px;opacity:.85}
@@ -218,6 +218,6 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
 </div>
 <div id="nav" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
 <div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button></div>
-<script type="module" src="game.js?v=20270101n"></script>
+<script type="module" src="game.js?v=20270101o"></script>
 </body>
 </html>
