@@ -43,6 +43,16 @@ plus ₹15 a km (at least ₹40), a taxi is ₹50 plus ₹20 a km (at least ₹7
 and the booking is cancelled. A ride carries on across areas. Turn the service off any time; nothing
 else about the drive changes.
 
+You can also get out and walk. Press F and you step out by the driver's door; the vehicle stays
+where you left it, and traffic waits behind it. On foot, W A S D walk in the direction the camera
+faces, the mouse turns the camera (click the view to capture the mouse, Esc to let it go; on a touch
+screen, drag), Shift runs and Space jumps. Running uses stamina, shown by the small bar at the
+bottom: it lasts about seven seconds, then you're out of breath and can only walk until it comes
+back (quicker standing still). You can't walk through buildings, walls, trees, vehicles or people,
+and there's no swimming. Press F by any vehicle standing still: your own, a parked car or auto, or
+one stopped in traffic (its driver gets out and walks off). You walk to the door and get in, and
+from there you drive it as usual.
+
 ## Run it
 
 ### Easiest: the single file (no server)
@@ -98,6 +108,8 @@ tilt-shift blur, and last a little sharpness. When it runs smoothly again for a 
 | U | Sound on / off |
 | V | Change vehicle: bus, car, taxi, SUV, autorickshaw, bike, lorry |
 | J | Taxi service on / off (autorickshaw or taxi only) |
+| F | Get out and walk / get into the vehicle beside you |
+| Shift, Space | On foot: run, jump (W A S D walk, mouse looks) |
 | Y / X | Accept / turn down a ride request |
 | M (or G) | Map of the whole city: search or tap a place, then Directions or Teleport |
 | Esc / Tab | Pause menu; closes the map |

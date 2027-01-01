@@ -65,6 +65,9 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 #loadbar{height:100%;width:0;background:var(--red);transition:width .2s}
 #loadmsg{margin-top:10px;font-size:14px}
 #touch{position:fixed;inset:auto 0 0 0;display:none;pointer-events:none}
+#tf{right:178px;width:58px!important;height:58px!important;font-size:20px!important}
+#stam{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:150px;height:7px;border-radius:4px;background:rgba(0,0,0,.45);box-shadow:0 0 0 1px rgba(255,255,255,.25);overflow:hidden;pointer-events:none;transition:opacity .6s}#stam i{display:block;height:100%;width:100%;background:linear-gradient(#9be27a,#5fbf4a)}#stam.tired i{background:linear-gradient(#f07a5c,#c9452c)}#stam.full{opacity:.35}
+body.onfoot #spd{display:none}body:has(#menu.open) #stam{visibility:hidden}
 #touch button{pointer-events:auto;position:fixed;bottom:150px;width:72px;height:72px;border-radius:50%;font-size:22px;user-select:none;-webkit-user-select:none;touch-action:none}
 #tl{left:14px}#tr{left:96px}#tb{right:96px}#tg{right:14px;background:var(--red)!important}
 .touchy #touch{display:block}
@@ -193,6 +196,7 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
         <p><kbd>J</kbd> taxi service on / off (in the autorickshaw or the taxi) · <kbd>Y</kbd> accept a ride · <kbd>X</kbd> turn it down</p>
         <p><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd> cameras · <kbd>L</kbd> lights (on · bright · off) · <kbd>O</kbd> labels · <kbd>T</kbd> toy lens · <kbd>U</kbd> sound</p>
         <p><kbd>N</kbd> skip ahead in time · <kbd>B</kbd> clock speed · <kbd>K</kbd> weather</p>
+        <p><kbd>F</kbd> get out and walk, or get into the vehicle beside you · on foot: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · mouse to look · <kbd>Shift</kbd> run · <kbd>Space</kbd> jump · <kbd>C</kbd> camera</p>
         <p><kbd>V</kbd> change vehicle · <kbd>M</kbd> map &amp; directions · <kbd>Esc</kbd> pause / back</p>
         <p>In driver view, drag to look around.</p>
       </div></section>
@@ -217,7 +221,7 @@ body:not(.touchy) :is(#bMenu,#bMap){display:none}.touchy :is(#bMenu,#bMap){opaci
   <div id="bmHint"><kbd>Drag</kbd> move <kbd>Scroll</kbd> zoom <kbd>Tap</kbd> choose a place <kbd>Esc</kbd> back</div>
 </div>
 <div id="nav" hidden><div id="navA">⬆</div><div id="navTx"><b id="navD"></b><div id="navT"></div><small id="navR"></small></div><button id="navX" aria-label="End the route">✕</button></div>
-<div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button></div>
-<script type="module" src="game.js?v=20270101p"></script>
+<div id="touch"><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button><button id="tb" aria-label="Brake">■</button><button id="tg" aria-label="Accelerate">▲</button><button id="tf" aria-label="Get in or out">⇆</button></div><div id="stam" hidden><i id="stamI"></i></div>
+<script type="module" src="game.js?v=20270101q"></script>
 </body>
 </html>
